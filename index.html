@@ -137,7 +137,7 @@ claude-share{display:inline-block;margin-top:8px}
 <div id="win"><div id="winT"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -626,42 +626,32 @@ $('menuB').onclick=()=>{
 buildWorld(selMap,selWx);hideCoins();setPreview();
 requestAnimationFrame(frame);
 
-// ---------- multiplayer outside claude.ai: PeerJS star (first in a room is the hub) ----------
-function peerJoin(name){
-  const hubId='kapkac-kurye-v1-'+name,HUB='!hub';
-  let mine={},myLabel=null,peer=null,hubConn=null,dead=false,timer=0,isHub=false,gen=0;
-  const peers=new Map(),conns=new Map();
-  const list=()=>{const a=[];if(myLabel)a.push({peer:myLabel,sameTab:true,isMe:true,kind:'viewer',presence:mine,updatedAt:performance.now()});
-    for(const [id,v] of peers)a.push({peer:id,sameTab:false,isMe:false,kind:'viewer',presence:v.p||{},updatedAt:v.t});return a};
-  const api={peers:list,presence:async p=>{mine={...mine,...p};for(const k in mine)if(mine[k]===null)delete mine[k]},
-    leave:async()=>{dead=true;clearInterval(timer);try{peer&&peer.destroy()}catch(_){}}};
+// ---------- multiplayer outside claude.ai: relay through a public MQTT broker (works behind any NAT) ----------
+function mqttJoin(name){
+  const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
+  const base='kapkackurye/v2/'+name+'/',id=Math.random().toString(36).slice(2,12).padEnd(10,'0');
+  let mine={},client=null,timer=0;const peers=new Map();
+  const api={
+    peers:()=>{const now=performance.now(),a=[{peer:id,sameTab:true,isMe:true,kind:'viewer',presence:mine,updatedAt:now}];
+      for(const [k,v] of peers){if(now-v.t>4000){peers.delete(k);continue}a.push({peer:k,sameTab:false,isMe:false,kind:'viewer',presence:v.p,updatedAt:v.t})}return a},
+    presence:async p=>{mine={...mine,...p};for(const k in mine)if(mine[k]===null)delete mine[k]},
+    leave:async()=>{clearInterval(timer);try{client.publish(base+id,'');client.end(false)}catch(_){}}};
   return new Promise((resolve,reject)=>{
-    let done=false;const ok=()=>{if(!done){done=true;resolve(api)}};
-    const fail=m=>{if(!done){done=true;reject(new Error(m))}};
-    setTimeout(()=>fail('timeout'),15000);
-    function reset(){gen++;clearInterval(timer);try{peer&&peer.destroy()}catch(_){}peers.clear();conns.clear();hubConn=null}
-    function asHub(){
-      reset();const g=gen,live=()=>g===gen&&!dead;peer=new Peer(hubId,{debug:0});
-      peer.on('open',()=>{isHub=true;myLabel=HUB;ok();
-        timer=setInterval(()=>{const all={[HUB]:mine},now=performance.now();for(const [id,v] of peers){if(now-v.t>5000){peers.delete(id);continue}all[id]=v.p}
-          for(const c of conns.values())if(c.open)try{c.send({all})}catch(_){}},66)});
-      peer.on('connection',c=>{conns.set(c.peer,c);
-        c.on('data',d=>{if(d&&typeof d==='object'&&d.p&&typeof d.p==='object')peers.set(c.peer,{p:d.p,t:performance.now()})});
-        c.on('close',()=>{conns.delete(c.peer);peers.delete(c.peer)});c.on('error',()=>{conns.delete(c.peer);peers.delete(c.peer)})});
-      peer.on('disconnected',()=>{if(live())try{peer.reconnect()}catch(_){}});
-      peer.on('error',e=>{if(!live())return;if(e.type==='unavailable-id')asClient();else if(!isHub)fail(e.type)})}
-    function asClient(){
-      reset();const g=gen,live=()=>g===gen&&!dead;isHub=false;peer=new Peer({debug:0});
-      peer.on('open',id=>{myLabel=id;hubConn=peer.connect(hubId,{serialization:'json'});
-        hubConn.on('open',()=>{ok();let lastRx=performance.now();hubConn.on('data',()=>{lastRx=performance.now()});
-          timer=setInterval(()=>{if(hubConn&&hubConn.open)try{hubConn.send({p:mine})}catch(_){}
-            if(performance.now()-lastRx>3500&&live()){clearInterval(timer);setTimeout(()=>{if(live())asHub()},Math.random()*1200)}},66)});
-        hubConn.on('data',d=>{if(!d||typeof d.all!=='object')return;const now=performance.now(),seen=new Set();
-          for(const [k,v] of Object.entries(d.all)){if(k===myLabel||!v||typeof v!=='object')continue;seen.add(k);const o=peers.get(k);if(!o||o.p!==v)peers.set(k,{p:v,t:now})}
-          for(const k of [...peers.keys()])if(!seen.has(k))peers.delete(k)});
-        hubConn.on('close',()=>{if(live())setTimeout(()=>{if(live())asHub()},300+Math.random()*1200)})});
-      peer.on('error',e=>{if(!live())return;if(e.type==='peer-unavailable')setTimeout(()=>{if(live())asHub()},300+Math.random()*900);else if(!done)fail(e.type)})}
-    asHub()})}
+    let i=0;
+    const tryNext=()=>{
+      if(i>=BROKERS.length){reject(new Error('no broker'));return}
+      const c=mqtt.connect(BROKERS[i++],{clientId:'kk_'+id+'_'+i,clean:true,connectTimeout:6000,reconnectPeriod:2000,keepalive:30,will:{topic:base+id,payload:'',qos:0,retain:false}});
+      let opened=false;
+      const to=setTimeout(()=>{if(!opened){try{c.end(true)}catch(_){}tryNext()}},7000);
+      c.on('connect',()=>{if(opened)return;opened=true;clearTimeout(to);client=c;
+        c.subscribe(base+'+',{qos:0});
+        timer=setInterval(()=>{if(c.connected)c.publish(base+id,JSON.stringify(mine),{qos:0})},90);
+        resolve(api)});
+      c.on('message',(t,msg)=>{const k=t.slice(base.length);if(k===id||!/^[a-z0-9]{6,16}$/.test(k))return;
+        if(!msg||!msg.length){peers.delete(k);return}
+        try{const p=JSON.parse(msg.toString());if(p&&typeof p==='object'&&!Array.isArray(p))peers.set(k,{p,t:performance.now()})}catch(_){}});
+      c.on('error',()=>{})};
+    tryNext()})}
 const inClaude=!!window.claude;
 if(!inClaude){for(const el of document.querySelectorAll('claude-share'))el.remove();
   $('roomP').style.cursor='pointer';$('roomP').title='Davet linkini kopyala';
@@ -670,7 +660,7 @@ if(!inClaude){for(const el of document.querySelectorAll('claude-share'))el.remov
   $('roomP').style.pointerEvents='auto'}
 (async()=>{
   if(inClaude){try{roomNS=await window.claude.use('room')}catch(_){roomNS=null}}
-  else roomNS=window.Peer?{join:peerJoin}:null;
+  else roomNS=window.mqtt?{join:mqttJoin}:null;
   if(roomNS){$('joinB').disabled=false;$('status').textContent='Hazır. Arkadaşınla aynı oda kodunu yazıp girin.'}
   else $('status').textContent='Çok oyunculu bağlantı bu görünümde yok. Botlarla oynayabilirsin.'})();
 setTimeout(()=>{if(!roomNS&&$('status').textContent.includes('kuruluyor'))$('status').textContent='Bağlantı bekleniyor… bu sırada botlarla oynayabilirsin.'},6000);
