@@ -21,6 +21,11 @@ h1{margin:0;font-size:clamp(34px,8vw,48px);line-height:1.02;font-weight:900;colo
 .tabs button{background:var(--mid);padding:8px 16px;font-weight:700}
 .tabs button.on{background:var(--ink);color:var(--dark)}
 .tabs .coin{margin-left:auto;font-size:18px}
+.lb-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:14px}
+.lb-list div{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;background:var(--mid);border-radius:12px;padding:8px 10px}
+.lb-list div.me{outline:2px solid var(--org)}
+.lb-list b{color:var(--gold)}
+.lb-list small{color:var(--soft)}
 #card p{margin:8px 0 6px;color:#e9dccd;font-size:15px}
 label,.lb{display:block;font-size:14px;color:var(--soft);margin:12px 0 6px}
 input{width:100%;font:inherit;font-size:17px;padding:10px 14px;border-radius:12px;border:2px solid var(--line);background:var(--mid);color:var(--ink)}
@@ -110,8 +115,8 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
 <canvas id="cv"></canvas>
 
 <div id="lobby"><div id="card">
-  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 9</small>
-  <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><span class="coin" id="walL">0</span></div>
+  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 10</small>
+  <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><button id="tabLb">Liderlik</button><span class="coin" id="walL">0</span></div>
   <section id="pPlay">
     <p>Tek paket var: kap, yeşil ışığa yetiştir. Diğerleri çarpıp elinden alabilir. İlk 5 teslimat kazanır. Yoldaki coinlerle garajdan yeni araba al.</p>
     <div class="two">
@@ -127,6 +132,10 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
     <div id="status">Çok oyunculu bağlantı kuruluyor…</div>
     <claude-share></claude-share>
     <div class="how">Arkadaşına bu sayfanın adresini ve oda kodunu gönder. Odada harita ve havayı odayı ilk açan belirler.<br><b>Bilgisayar:</b> W/↑ gaz, S/↓ fren-geri, A D/← → direksiyon, Boşluk el freni, R kurtar.<br><b>Telefon:</b> soldaki oklar direksiyon, sağda Gaz, Fren, El freni.</div>
+  </section>
+  <section id="pLb" hidden>
+    <p>Bu haftanın en iyileri. Teslimat 10, tur kazanmak 50, polisten kaçmak 5 puan. Her pazartesi sıfırlanır.</p>
+    <div id="lbList" class="lb-list">Yükleniyor…</div>
   </section>
   <section id="pGar" hidden>
     <p>Coinleri yoldan topla. Teslimat +40, tur kazanmak +150 coin.</p>
@@ -801,7 +810,7 @@ function frame(now){
   if(G){
     if(lastEvN<0)lastEvN=G.en||0;
     for(const e of (G.evs||[])){if(e.n<=lastEvN)continue;lastEvN=e.n;const mine=e.a===myId,who=mine?'Sen':nameOf(e.a),vic=e.b===myId?'seni':nameOf(e.b);
-      let bonus=0;if(mine&&e.k==='drop'){bonus=fx.double?80:40;fx.double=false;addCoins(bonus)}if(mine&&e.k==='win')addCoins(150);if(mine&&e.k==='esc'){addCoins(25);sfx('drop')}if(mine&&e.k==='bust'){sfx('lose');fx.spin=now+700}
+      let bonus=0;if(mine&&e.k==='drop'){bonus=fx.double?80:40;fx.double=false;addCoins(bonus)}if(mine&&e.k==='drop')lbSend('teslim');if(mine&&e.k==='win'){addCoins(150);lbSend('teslim');setTimeout(()=>lbSend('kazanma'),1500)}if(mine&&e.k==='esc'){addCoins(25);sfx('drop');lbSend('kacis')}if(mine&&e.k==='bust'){sfx('lose');fx.spin=now+700}
       if(e.k==='spin'&&mine){fx.spin=now+1200;me.v*=.25;sfx('hit')}
       if(e.k==='knock'){const c=carPos(e.a);pkFly={x:c?c.x:G.pk.x,z:c?c.z:G.pk.z,y:c?(c.y||0)+2.5:2,t0:now};sfx('hit')}
       if(['pick','steal'].includes(e.k)&&(mine||e.b===myId))sfx(mine?'pick':'lose');if(e.k==='drop')sfx(mine?'drop':'lose');
@@ -873,11 +882,21 @@ function paintUI(){const el=$('paintRow');el.textContent='';const cur=paintOf(se
   const l=document.createElement('label');const ip=document.createElement('input');ip.type='color';ip.value=cur;ip.oninput=()=>{paints[selCar]=ip.value;store.set('kk2.paint',paints);setPreview()};ip.onchange=()=>{setP(ip.value)};l.appendChild(ip);l.appendChild(document.createTextNode('Kendi rengin'));el.appendChild(l);
   const d=document.createElement('button');d.className='def';d.textContent='Fabrika rengi';d.onclick=()=>setP(null);el.appendChild(d)}
 function pick(i){selCar=i;store.set('kk2.car',i);setPreview();garage()}
-function tab(g){$('pPlay').hidden=g;$('pGar').hidden=!g;$('tabPlay').className=g?'':'on';$('tabGar').className=g?'on':'';if(g)garage();else setPreview()}
+function tab(g){$('pPlay').hidden=g!==false;$('pGar').hidden=g!==true;$('pLb').hidden=g!=='lb';$('tabPlay').className=g===false?'on':'';$('tabGar').className=g===true?'on':'';$('tabLb').className=g==='lb'?'on':'';if(g===true)garage();else setPreview();if(g==='lb')loadLb()}
+// ---------- weekly leaderboard (Supabase) ----------
+const SB='https://surpbqplwzftpigrjcmt.supabase.co/rest/v1',SBK='sb_publishable_MAxy4BH7_iQW6PbOHbChxA_2rjUfR7j';
+let devId=store.get('kk2.dev','');if(!/^[0-9a-f-]{36}$/.test(devId)){devId=crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^Math.random()*16>>c/4).toString(16));store.set('kk2.dev',devId)}
+function lbSend(tur){fetch(SB+'/rpc/skor_ekle',{method:'POST',headers:{apikey:SBK,'Content-Type':'application/json'},body:JSON.stringify({p_cihaz:devId,p_ad:myName,p_tur:tur})}).catch(()=>{})}
+function isoWeek(){const d=new Date(Date.now()+3*3600e3),t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())),dn=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-dn);const y=t.getUTCFullYear(),w=Math.ceil(((t-Date.UTC(y,0,1))/864e5+1)/7);return y+'-'+String(w).padStart(2,'0')}
+async function loadLb(){const el=$('lbList');el.textContent='Yükleniyor…';
+  try{const r=await fetch(SB+'/haftalik?select=ad,teslim,kazanma,kacis,puan&hafta=eq.'+isoWeek()+'&order=puan.desc&limit=20',{headers:{apikey:SBK}});if(!r.ok)throw 0;const rows=await r.json();
+    el.textContent='';if(!rows.length){el.textContent='Bu hafta henüz kimse puan almadı. İlk sen ol!';return}
+    rows.forEach((x,i)=>{const d=document.createElement('div');if(x.ad===myName)d.className='me';const a=document.createElement('b');a.textContent=(i+1)+'.';const n=document.createElement('span');n.textContent=String(x.ad).slice(0,14);const sm=document.createElement('small');sm.textContent=' '+x.teslim+' teslimat · '+x.kazanma+' galibiyet';n.appendChild(sm);const p=document.createElement('b');p.textContent=x.puan;d.append(a,n,p);el.appendChild(d)})}
+  catch(e){el.textContent='Liderlik tablosu şu an yüklenemedi. Oyunu sitede açınca görünür.'}}
 $('cheatB').onclick=()=>{const v=$('cheatIn').value.trim().toUpperCase();
   if(v==='TURBOMELIH'){owned=CARS.map((_,i)=>i);store.set('kk2.own',owned);addCoins(5000);$('cheatMsg').textContent='Hile açıldı: tüm arabalar senin, +5000 coin.';garage()}
   else $('cheatMsg').textContent='Bu kod çalışmadı.';$('cheatIn').value=''};
-$('tabPlay').onclick=()=>tab(false);$('tabGar').onclick=()=>tab(true);
+$('tabPlay').onclick=()=>tab(false);$('tabGar').onclick=()=>tab(true);$('tabLb').onclick=()=>tab('lb');
 $('walL').textContent=wallet;$('walP').textContent=wallet;
 function startGame(m){
   myName=(nameIn.value.trim().replace(/[\u0000-\u001f]/g,'')||'Sürücü').slice(0,14);store.set('kk2.name',myName);
