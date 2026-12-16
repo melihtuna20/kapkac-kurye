@@ -91,7 +91,7 @@ claude-share{display:inline-block;margin-top:8px}
 <canvas id="cv"></canvas>
 
 <div id="lobby"><div id="card">
-  <h1>Kapkaç Kurye</h1>
+  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 4</small>
   <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><span class="coin" id="walL">0</span></div>
   <section id="pPlay">
     <p>Tek paket var: kap, yeşil ışığa yetiştir. Diğerleri çarpıp elinden alabilir. İlk 5 teslimat kazanır. Yoldaki coinlerle garajdan yeni araba al.</p>
@@ -561,7 +561,7 @@ function frame(now){
   cam.position.x+=(cx-cam.position.x)*k;cam.position.z+=(cz-cam.position.z)*k;cam.position.y+=(5.5-cam.position.y)*k;
   cam.lookAt(me.x+Math.sin(me.r)*5,1.6,me.z+Math.cos(me.r)*5);
   $('spd').firstChild.nodeValue=Math.round(Math.hypot(me.vx||0,me.vz||0)*3.6)+' ';
-  if(now-boardT>200){boardT=now;drawBoard();drawMini()}
+  if(now-boardT>200){boardT=now;drawBoard();drawMini();if(mode==='multi'&&!inClaude){const n=[...others.values()].filter(o=>!o.bot).length;$('roomP').textContent='Oda: '+code.toUpperCase()+' · '+(n+1)+' kişi · H:'+NET.hivemq+' E:'+NET.emqx}}
   renderer.render(scene,cam)}
 
 // ---------- lobby ----------
@@ -627,31 +627,33 @@ buildWorld(selMap,selWx);hideCoins();setPreview();
 requestAnimationFrame(frame);
 
 // ---------- multiplayer outside claude.ai: relay through a public MQTT broker (works behind any NAT) ----------
+const NET={hivemq:'…',emqx:'…'};
 function mqttJoin(name){
-  const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
-  const base='kapkackurye/v2/'+name+'/',id=Math.random().toString(36).slice(2,12).padEnd(10,'0');
-  let mine={},client=null,timer=0;const peers=new Map();
+  // connect to two public brokers at once and publish on both, so players meet on whichever works for everyone
+  const BROKERS=[['hivemq','wss://broker.hivemq.com:8884/mqtt'],['emqx','wss://broker.emqx.io:8084/mqtt']];
+  const base='kapkackurye/v3/'+name+'/',id=Math.random().toString(36).slice(2,12).padEnd(10,'0');
+  let mine={},timer=0;const peers=new Map(),clients=[];
   const api={
     peers:()=>{const now=performance.now(),a=[{peer:id,sameTab:true,isMe:true,kind:'viewer',presence:mine,updatedAt:now}];
       for(const [k,v] of peers){if(now-v.t>4000){peers.delete(k);continue}a.push({peer:k,sameTab:false,isMe:false,kind:'viewer',presence:v.p,updatedAt:v.t})}return a},
     presence:async p=>{mine={...mine,...p};for(const k in mine)if(mine[k]===null)delete mine[k]},
-    leave:async()=>{clearInterval(timer);try{client.publish(base+id,'');client.end(false)}catch(_){}}};
+    leave:async()=>{clearInterval(timer);for(const c of clients)try{c.publish(base+id,'');c.end(false)}catch(_){}}};
   return new Promise((resolve,reject)=>{
-    let i=0;
-    const tryNext=()=>{
-      if(i>=BROKERS.length){reject(new Error('no broker'));return}
-      const c=mqtt.connect(BROKERS[i++],{clientId:'kk_'+id+'_'+i,clean:true,connectTimeout:6000,reconnectPeriod:2000,keepalive:30,will:{topic:base+id,payload:'',qos:0,retain:false}});
-      let opened=false;
-      const to=setTimeout(()=>{if(!opened){try{c.end(true)}catch(_){}tryNext()}},7000);
-      c.on('connect',()=>{if(opened)return;opened=true;clearTimeout(to);client=c;
-        c.subscribe(base+'+',{qos:0});
-        timer=setInterval(()=>{if(c.connected)c.publish(base+id,JSON.stringify(mine),{qos:0})},90);
-        resolve(api)});
+    let any=false,failed=0;
+    const done=()=>{if(any)return;any=true;
+      timer=setInterval(()=>{const m=JSON.stringify(mine);for(const c of clients)if(c.connected)c.publish(base+id,m,{qos:0})},90);resolve(api)};
+    for(const [nm,url] of BROKERS){
+      let c;try{c=mqtt.connect(url,{clientId:'kk_'+id+'_'+nm,clean:true,connectTimeout:8000,reconnectPeriod:2500,keepalive:30,will:{topic:base+id,payload:'',qos:0,retain:false}})}
+      catch(_){NET[nm]='yok';if(++failed===BROKERS.length)reject(new Error('no broker'));continue}
+      clients.push(c);let ok=false;
+      c.on('connect',()=>{NET[nm]='bağlı';if(!ok){ok=true;c.subscribe(base+'+',{qos:0})}done()});
+      c.on('close',()=>{if(NET[nm]==='bağlı')NET[nm]='koptu'});
+      c.on('error',()=>{NET[nm]='hata'});
+      setTimeout(()=>{if(!ok){NET[nm]='ulaşılamadı';if(++failed===BROKERS.length&&!any)reject(new Error('no broker'))}},9000);
       c.on('message',(t,msg)=>{const k=t.slice(base.length);if(k===id||!/^[a-z0-9]{6,16}$/.test(k))return;
         if(!msg||!msg.length){peers.delete(k);return}
-        try{const p=JSON.parse(msg.toString());if(p&&typeof p==='object'&&!Array.isArray(p))peers.set(k,{p,t:performance.now()})}catch(_){}});
-      c.on('error',()=>{})};
-    tryNext()})}
+        try{const p=JSON.parse(msg.toString());if(p&&typeof p==='object'&&!Array.isArray(p))peers.set(k,{p,t:performance.now()})}catch(_){}})}
+  })}
 const inClaude=!!window.claude;
 if(!inClaude){for(const el of document.querySelectorAll('claude-share'))el.remove();
   $('roomP').style.cursor='pointer';$('roomP').title='Davet linkini kopyala';
