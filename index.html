@@ -79,6 +79,9 @@ claude-share{display:inline-block;margin-top:8px}
 #toast.on{opacity:1}
 #spd{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);font-weight:900;font-size:26px;text-shadow:0 2px 0 #1c1622}
 #spd small{font-size:13px;font-weight:500}
+#drift{position:absolute;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 40px);transform:translateX(-50%) scale(.6);font-weight:900;font-size:22px;color:#ffcc33;text-shadow:0 2px 0 #1c1622;opacity:0;transition:opacity .15s,transform .15s;pointer-events:none;white-space:nowrap}
+#drift.on{opacity:1;transform:translateX(-50%) scale(1)}
+body.touch #drift{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 136px)}
 #powB{position:fixed;right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 8px);display:none;flex-direction:column;align-items:center;justify-content:center;width:96px;height:64px;border-radius:16px;background:rgba(28,22,34,.85);border:3px solid rgba(255,255,255,.2);line-height:1.1;z-index:3}
 #powB b{font-size:15px}#powB small{font-size:11px;color:var(--soft)}
 #powB.has{border-color:var(--gold);animation:pp 1s infinite alternate}
@@ -107,7 +110,7 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
 <canvas id="cv"></canvas>
 
 <div id="lobby"><div id="card">
-  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 7</small>
+  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 8</small>
   <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><span class="coin" id="walL">0</span></div>
   <section id="pPlay">
     <p>Tek paket var: kap, yeşil ışığa yetiştir. Diğerleri çarpıp elinden alabilir. İlk 5 teslimat kazanır. Yoldaki coinlerle garajdan yeni araba al.</p>
@@ -147,6 +150,7 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
   <div id="obj"></div>
   <div id="toast"></div>
   <div id="spd">0 <small>km/s</small></div>
+  <div id="drift"></div>
   <div id="fxbar"></div>
 </div>
 <button id="powB" aria-label="Gücü kullan"><b id="powN">Güç yok</b><small id="powK">kutu topla</small></button>
@@ -191,7 +195,8 @@ const CARS=[
  {n:'Fırtına X',p:4800,c:'#00b4d8',v:38.5,a:33,g:1.3,t:1.18,len:4.6,wid:2.2,h:.62,cab:.72,sp:1,st:'#1c1622'},
  {n:'Kuzgun Hiper',p:6000,c:'#ff006e',v:40,a:35,g:1.35,t:1.2,len:4.7,wid:2.22,h:.6,cab:.7,sp:1,st:'#111111'}
 ];
-const BOTST={v:26.5,a:19,g:1,t:1};
+CARS.forEach((c,i)=>{if(c.b==null)c.b=+(1+i*.045).toFixed(2)});
+const BOTST={v:26.5,a:19,g:1,t:1,b:1};
 const MAPS=[
  {n:'Şehir',N:7,RW:16,BW:36,close:.06,ovN:2,tunN:1,seed:20261216,park:.14,hMin:8,hMax:50,gr:0x37343d,walk:0xb9b2a8,parkC:0x6c9a4b,tree:'pine',cols:['#d9c7b4','#c98f74','#a9b4c2','#e4b07a','#9c8aa5','#d7d0c4']},
  {n:'Sahil',N:5,RW:18,BW:48,close:.12,ovN:1,tunN:2,seed:777,park:.26,hMin:5,hMax:15,gr:0x3c3b42,walk:0xe8d9b5,parkC:0xe6cf95,tree:'palm',cols:['#f6d5a8','#7fc8d8','#f2a7a0','#fff2df','#a3d39c','#f7c873']},
@@ -212,7 +217,7 @@ let AC=null;function audio(){if(!AC){try{AC=new (window.AudioContext||window.web
 addEventListener('pointerdown',audio,{once:false,passive:true});addEventListener('keydown',audio,{passive:true});
 function tone(f,d,type,vol,f2){const a=AC;if(!a)return;try{const o=a.createOscillator(),g=a.createGain();o.type=type||'square';o.frequency.setValueAtTime(f,a.currentTime);if(f2)o.frequency.exponentialRampToValueAtTime(f2,a.currentTime+d);g.gain.setValueAtTime(vol||.08,a.currentTime);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+d);o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(_){}}
 function noise(d,vol){const a=AC;if(!a)return;try{const b=a.createBuffer(1,a.sampleRate*d,a.sampleRate),x=b.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=(Math.random()*2-1)*(1-i/x.length);const s=a.createBufferSource(),g=a.createGain();g.gain.value=vol||.15;s.buffer=b;s.connect(g);g.connect(a.destination);s.start()}catch(_){}}
-const SFX={coin:()=>tone(880,.08,'square',.05,1320),box:()=>{tone(523,.08);setTimeout(()=>tone(784,.1),70);setTimeout(()=>tone(1046,.12),140)},nitro:()=>{noise(.5,.18);tone(120,.5,'sawtooth',.06,480)},hit:()=>{noise(.25,.3);tone(90,.25,'square',.08,40)},pick:()=>tone(660,.12,'triangle',.08,990),drop:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,.14,'triangle',.08),i*90))},lose:()=>tone(330,.3,'sawtooth',.06,110),emp:()=>tone(1400,.4,'sine',.07,80),rocket:()=>{noise(.35,.12);tone(300,.35,'sawtooth',.05,900)},shield:()=>tone(440,.3,'sine',.07,880),oil:()=>tone(200,.25,'triangle',.07,90)};
+const SFX={coin:()=>tone(880,.08,'square',.05,1320),box:()=>{tone(523,.08);setTimeout(()=>tone(784,.1),70);setTimeout(()=>tone(1046,.12),140)},nitro:()=>{noise(.5,.18);tone(120,.5,'sawtooth',.06,480)},hit:()=>{noise(.25,.3);tone(90,.25,'square',.08,40)},pick:()=>tone(660,.12,'triangle',.08,990),drop:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,.14,'triangle',.08),i*90))},lose:()=>tone(330,.3,'sawtooth',.06,110),emp:()=>tone(1400,.4,'sine',.07,80),rocket:()=>{noise(.35,.12);tone(300,.35,'sawtooth',.05,900)},shield:()=>tone(440,.3,'sine',.07,880),oil:()=>tone(200,.25,'triangle',.07,90),drift:()=>{[784,988,1318].forEach((f,i)=>setTimeout(()=>tone(f,.1,'square',.05),i*70))},skid:()=>noise(.12,.05)};
 function sfx(k){if(!audio())return;const f=SFX[k];if(f)f()}
 
 // ---------- three.js ----------
@@ -421,10 +426,10 @@ function drive(c,st,thr,str,hb,dt,maxV){
   if(c.vx==null){c.vx=Math.sin(c.r)*c.v;c.vz=Math.cos(c.r)*c.v}
   if(c.bnc>0)c.bnc-=dt;
   if(thr>0)c.v+=(c.v<0?55:st.a)*thr*dt;
-  else if(thr<0)c.v-=(c.v>0?50:16)*(-thr)*dt;
+  else if(thr<0)c.v-=(c.v>0?50*(st.b||1):16)*(-thr)*dt;
   else c.v-=c.v*1.1*dt;
   c.v-=c.v*0.2*dt;
-  if(hb)c.v-=c.v*1.4*dt;
+  if(hb)c.v-=c.v*(str?.6:1.4)*dt;
   c.v=clamp(c.v,-12,maxV);
   const sf=clamp(c.v/7,-1,1);
   c.r=wrap(c.r-str*dt*(hb?3.4:2.35)*st.t*sf*(1-0.3*Math.min(1,Math.abs(c.v)/st.v)));
@@ -433,7 +438,7 @@ function drive(c,st,thr,str,hb,dt,maxV){
   c.x+=c.vx*dt;c.z+=c.vz*dt;
   collide(c,dt);levelStep(c,ox,oz,dt)}
 function hitWall(c,nx,nz,dt){
-  const vn=c.vx*nx+c.vz*nz;if(vn<0){c.vx-=vn*nx*1.15;c.vz-=vn*nz*1.15}
+  const vn=c.vx*nx+c.vz*nz;if(vn<0){if(vn<-4)c.hitT=performance.now();c.vx-=vn*nx*1.15;c.vz-=vn*nz*1.15}
   const dx=Math.sin(c.r),dz=Math.cos(c.r),dn=dx*nx+dz*nz;
   if(c.v<0)return;
   if(dn<-.95){if(!(c.bnc>0)){c.v*=-.3;c.bnc=.35}}
@@ -680,6 +685,26 @@ $('rescueB').onclick=rescue;
 
 // ---------- HUD ----------
 let toastT=0;
+const smokeTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,2,32,32,31);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.5,'rgba(255,255,255,.5)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
+const smokeMat=new THREE.SpriteMaterial({map:smokeTex,color:0xdddddd,transparent:true,opacity:.5,depthWrite:false});
+const smoke=[];let smokeI=0,smokeT=0;
+for(let i=0;i<48;i++){const sp=new THREE.Sprite(smokeMat.clone());sp.visible=false;sp.userData.t=0;scene.add(sp);smoke.push(sp)}
+function puff(x,y,z){const sp=smoke[smokeI++%smoke.length];sp.position.set(x,y+.4,z);sp.userData.t=.9;sp.scale.setScalar(1);sp.material.opacity=.5;sp.visible=true}
+const dr={t:0,sc:0,off:0};
+function driftStep(dt,now,hb){
+  for(const sp of smoke){if(!sp.visible)continue;sp.userData.t-=dt;if(sp.userData.t<=0){sp.visible=false;continue}
+    sp.scale.setScalar(1.2+(0.9-sp.userData.t)*3.5);sp.position.y+=dt*1.2;sp.material.opacity=.5*sp.userData.t/.9}
+  if(!mode)return;
+  const sp=Math.hypot(me.vx||0,me.vz||0),ang=sp>1?Math.abs(wrap(Math.atan2(me.vx,me.vz)-me.r)):0;
+  const sliding=sp>8&&me.v>0&&ang>.26&&ang<2.2&&(me.y||0)<.5;
+  if(sliding||(hb&&sp>8)){smokeT-=dt;if(smokeT<=0){smokeT=.05;const bx=me.x-Math.sin(me.r)*1.8,bz=me.z-Math.cos(me.r)*1.8,cx=Math.cos(me.r),cz=-Math.sin(me.r);
+    puff(bx+cx,me.y||0,bz+cz);puff(bx-cx,me.y||0,bz-cz);if(Math.random()<.3)sfx('skid')}}
+  const el=$('drift');
+  if(sliding){dr.t+=dt;dr.off=0;dr.sc+=dt*sp*Math.min(ang,1.2)*.5;if(me.hitT&&now-me.hitT<120&&dr.t>.3){dr.t=0;dr.sc=0;el.classList.remove('on');toast('Drift bozuldu!');return}
+    if(dr.t>.5){el.textContent='DRIFT '+Math.round(dr.sc*10);el.classList.add('on')}}
+  else if(dr.t>0){dr.off+=dt;if(dr.off>.3){
+    if(dr.t>.8){const n=Math.min(30,Math.max(2,Math.round(dr.sc/1.2)));addCoins(n);sfx('drift');toast('Drift! +'+n+' coin'+(dr.t>2?' · Turbo!':''));if(dr.t>2)fx.nitro=Math.max(fx.nitro,now+900)}
+    dr.t=0;dr.sc=0;el.classList.remove('on')}}}
 function toast(t){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),2200)}
 let boardT=0;
 function drawBoard(){
@@ -735,6 +760,7 @@ function frame(now){
   if(spin)me.r=wrap(me.r+9*dt);
   drive(me,nit?{...st,a:st.a*2.2}:st,G&&G.w||spin?0:(nit?1:thr),spin?0:str,hb,dt,st.v*(holder?.93:1)*(nit?1.45:1)*(slowed?.55:1));
   bump(me,[...others.values()]);
+  driftStep(dt,now,hb||spin);
   if(isHost)hostStep(dt,now);
   meMesh.position.set(me.x,me.y||0,me.z);meMesh.rotation.y=me.r;
   headL.position.set(me.x+Math.sin(me.r)*9,5+(me.y||0),me.z+Math.cos(me.r)*9);
@@ -800,7 +826,7 @@ function garage(skipPaint){if(!skipPaint)paintUI();const el=$('garList');el.text
     const sw=document.createElement('span');sw.className='sw';sw.style.background=paintOf(i)||c.c;row.appendChild(sw);
     const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.n;info.appendChild(b);
     const bars=document.createElement('div');bars.className='bars';
-    for(const [lb,v] of [['Hız',(c.v-20)/20],['İvme',(c.a-12)/23],['Tutuş',(c.g-.8)/.55]]){const l=document.createElement('em');l.textContent=lb;bars.appendChild(l);const s=document.createElement('span');const f=document.createElement('i');f.style.width=Math.round(v*100)+'%';s.appendChild(f);bars.appendChild(s)}
+    for(const [lb,v] of [['Hız',(c.v-20)/20],['İvme',(c.a-12)/23],['Tutuş',(c.g-.8)/.55],['Fren',(c.b-.9)/.6],['Dönüş',(c.t-.9)/.35]]){const l=document.createElement('em');l.textContent=lb;bars.appendChild(l);const s=document.createElement('span');const f=document.createElement('i');f.style.width=Math.round(v*100)+'%';s.appendChild(f);bars.appendChild(s)}
     info.appendChild(bars);row.appendChild(info);
     const has=owned.includes(i);
     if(i===selCar){const t=document.createElement('span');t.className='tag';t.textContent='Seçili';row.appendChild(t)}
