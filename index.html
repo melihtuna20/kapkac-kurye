@@ -131,7 +131,7 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
 <canvas id="cv"></canvas>
 
 <div id="lobby"><div id="card">
-  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 12</small>
+  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 13</small>
   <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><button id="tabLb">Liderlik</button><span class="coin" id="walL">0</span></div>
   <section id="pPlay">
     <p>Tek paket var: kap, yeşil ışığa yetiştir. Diğerleri çarpıp elinden alabilir. İlk 5 teslimat kazanır. Yoldaki coinlerle garajdan yeni araba al.</p>
@@ -139,6 +139,7 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
       <div><label for="nameIn">Adın</label><input id="nameIn" maxlength="14" autocomplete="off" placeholder="Sürücü"></div>
       <div><label for="codeIn">Oda kodu</label><input id="codeIn" maxlength="6" autocomplete="off"></div>
     </div>
+    <span class="lb">Oyun modu</span><div class="seg" id="modeSeg"></div><div class="how" id="modeD" style="border:0;margin-top:4px;padding-top:0"></div>
     <span class="lb">Harita</span><div class="seg" id="mapSeg"></div>
     <span class="lb">Hava</span><div class="seg" id="wxSeg"></div>
     <div class="row">
@@ -147,7 +148,7 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
     </div>
     <div id="status">Çok oyunculu bağlantı kuruluyor…</div>
     <claude-share></claude-share>
-    <div class="how">Arkadaşına bu sayfanın adresini ve oda kodunu gönder. Odada harita ve havayı odayı ilk açan belirler.<br><b>Bilgisayar:</b> W/↑ gaz, S/↓ fren-geri, A D/← → direksiyon, Boşluk el freni, R kurtar.<br><b>Telefon:</b> soldaki oklar direksiyon, sağda Gaz, Fren, El freni.</div>
+    <div class="how">Arkadaşına bu sayfanın adresini ve oda kodunu gönder. Odada mod, harita ve havayı odayı ilk açan belirler.<br><b>Bilgisayar:</b> W/↑ gaz, S/↓ fren-geri, A D/← → direksiyon, Boşluk el freni, R kurtar.<br><b>Telefon:</b> soldaki oklar direksiyon, sağda Gaz, Fren, El freni.</div>
   </section>
   <section id="pLb" hidden>
     <p>Bu haftanın en iyileri. Teslimat 10, tur kazanmak 50, polisten kaçmak 5 puan. Her pazartesi sıfırlanır.</p>
@@ -206,7 +207,9 @@ const PWK=Object.keys(PW);
 const GVER=6;
 let LAY={closed:new Set(),ov:[],tun:[]};
 const roadC=k=>-H+RW/2+k*CELL;
-const WIN=5,PK_TIME=45000;
+const WIN=5,PK_TIME=45000,TWIN=7,MTIME=120000;
+const MODES=[{n:'Paket Savaşı',d:'Paketi kap, yeşil ışığa götür. İlk 5 teslimat kazanır.'},{n:'Polisten Kaçış',d:'Herkes aranıyor, 4 polis peşinde. Her 5 sn +1 puan, yakalanırsan -2. 2 dakika.'},{n:'Zamana Karşı',d:'Herkesin kendi paketi var. 2 dakikada en çok teslimatı yapan kazanır.'},{n:'Takım Teslimatı',d:'Kırmızı ve Mavi takım. Sadece rakipten paket çalınır. Takımca 7 teslimat kazanır.'}];
+const TEAMC=['#ff4d5e','#3a86ff'],TEAMN=['Kırmızı','Mavi'];
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const wrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a};
 const r2=v=>Math.round(v*100)/100;
@@ -616,7 +619,7 @@ function featStep(dt,now){
 
 // ---------- state ----------
 let mode=null,roomNS=null,nr=null,myId='me',myName='Sürücü',myCol=0,code='',joinedAt=0;
-let wallet=store.get('kk2.coins',0)|0,owned=store.get('kk2.own',[0]),selCar=store.get('kk2.car',0)|0,selMap=store.get('kk2.map',0)|0,selWx=store.get('kk2.wx',0)|0;
+let wallet=store.get('kk2.coins',0)|0,owned=store.get('kk2.own',[0]),selCar=store.get('kk2.car',0)|0,selMap=store.get('kk2.map',0)|0,selWx=store.get('kk2.wx',0)|0,selMode=clamp(store.get('kk2.mode',0)|0,0,3);
 if(!Array.isArray(owned))owned=[0];if(!owned.includes(selCar))selCar=0;selMap=clamp(selMap,0,MAPS.length-1);selWx=clamp(selWx,0,WX.length-1);
 const me={x:0,z:0,r:0,v:0};let meMesh=null,preview=null;
 let G=null,isHost=false,imm=0,pkNB=0,lastEvN=0,botsL=[],sentG=false;
@@ -626,7 +629,7 @@ const others=new Map();
 const keys={};let tL=false,tR=false,tGas=false,tBrk=false,tHb=false;
 
 function freshG(keepS){const p=randRoad(),d=farRoad(p,140);
-  return {m:G?G.m:selMap,wx:G?G.wx:selWx,pk:{h:null,x:r2(p.x),z:r2(p.z),t:0},d:{x:r2(d.x),z:r2(d.z)},s:keepS||{},b:[],w:null,wt:0,evs:G?G.evs:[],en:G?G.en:0,bx:G?G.bx:[],hz:[],rk:[],sl:{},gv:G?G.gv:{},po:[],wn:{}}}
+  return {m:G?G.m:selMap,wx:G?G.wx:selWx,pk:{h:null,x:r2(p.x),z:r2(p.z),t:0},d:{x:r2(d.x),z:r2(d.z)},s:keepS||{},b:[],w:null,wt:0,evs:G?G.evs:[],en:G?G.en:0,bx:G?G.bx:[],hz:[],rk:[],sl:{},gv:G?G.gv:{},po:[],wn:{},md:G?G.md:selMode,tl:MTIME,ta:{},tm:{}}}
 function cleanG(g){
   if(!g||typeof g!=='object')return null;
   const pk=g.pk&&typeof g.pk==='object'?g.pk:{},d=g.d&&typeof g.d==='object'?g.d:{};const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';const arr=(v,n)=>Array.isArray(v)?v.slice(0,n):[];
@@ -637,9 +640,11 @@ function cleanG(g){
     bx:arr(g.bx,10).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),num(a[2])]:[0,0,1]),
     hz:arr(g.hz,8).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),num(a[2]),str(a[3],48)]:[0,0,0,'']),
     rk:arr(g.rk,6).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),str(a[2],48),num(a[3]),str(a[4],48)]:[0,0,'',0,'']),
-    sl:Object.create(null),gv:Object.create(null),wn:Object.create(null),
+    sl:Object.create(null),gv:Object.create(null),wn:Object.create(null),md:clamp(num(g.md)|0,0,3),tl:clamp(num(g.tl),0,MTIME),ta:Object.create(null),tm:Object.create(null),
     po:arr(g.po,4).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),num(a[2]),clamp(num(a[3]),-20,45),clamp(num(a[4]),0,HB),str(a[5],48)]:[0,0,0,0,0,''])};
   if(g.sl&&typeof g.sl==='object')for(const [k,v] of Object.entries(g.sl).slice(0,24))o.sl[String(k).slice(0,48)]=clamp(num(v),0,10000);
+  if(g.ta&&typeof g.ta==='object')for(const [k,v] of Object.entries(g.ta).slice(0,24))if(Array.isArray(v))o.ta[String(k).slice(0,48)]=[0,1,2,3].map(i=>clamp(num(v[i]),-250,250)).concat([num(v[4])?1:0]);
+  if(g.tm&&typeof g.tm==='object')for(const [k,v] of Object.entries(g.tm).slice(0,24))o.tm[String(k).slice(0,48)]=num(v)?1:0;
   if(g.wn&&typeof g.wn==='object')for(const [k,v] of Object.entries(g.wn).slice(0,24))o.wn[String(k).slice(0,48)]=clamp(num(v),0,30000);
   if(g.gv&&typeof g.gv==='object')for(const [k,v] of Object.entries(g.gv).slice(0,24))if(Array.isArray(v)&&PW[v[0]])o.gv[String(k).slice(0,48)]=[v[0],num(v[1])];
   if(g.s&&typeof g.s==='object')for(const [k,v] of Object.entries(g.s).slice(0,24))o.s[String(k).slice(0,48)]=clamp(num(v)|0,0,99);
@@ -654,6 +659,9 @@ function newBot(i){const p=randRoad();return {id:'b'+i,i,x:p.x,z:p.z,r:p.r,v:0,w
 function botTarget(b){
   if(b.pol)return b.tgt?carPos(b.tgt):null;
   if(!G||G.w)return null;
+  if(G.md===1)return null;
+  if(G.md===2){const t=G.ta&&G.ta[b.id];return t?(t[4]?{x:t[2],z:t[3]}:{x:t[0],z:t[1]}):null}
+  if(G.md===3&&G.pk.h&&G.tm[G.pk.h]===G.tm[b.id]&&G.pk.h!==b.id)return {x:G.d.x,z:G.d.z};
   if(!G.pk.h)return {x:G.pk.x,z:G.pk.z};
   if(G.pk.h===b.id)return {x:G.d.x,z:G.d.z};
   return carPos(G.pk.h)}
@@ -725,11 +733,12 @@ function botUsePower(b,now,cars){const k=b.pw,hold=G.pk.h===b.id,h=G.pk.h&&cars.
   else if(k==='oil'){if(hold&&now-b.pwT>2500){applyAct(b,{k:'oil',x:b.x-Math.sin(b.r)*4,z:b.z-Math.cos(b.r)*4},now);use=true}else use=late}
   else use=now-b.pwT>3000;
   if(use){if(k==='nitro')b.nitroU=now+2500;if(k==='shield')b.shU=now+6000;b.pw=null}}
-const PST={v:27.5,a:21,g:1.15,t:1.1,b:1.2};let polL=[];const chased=new Set();
+const PST={v:27.5,a:21,g:1.15,t:1.1,b:1.2};const freeT=new Map();let polL=[];const chased=new Set();
 function want(id,ms){if(!G||!id||id[0]==='p')return;if(!G.wn)G.wn={};G.wn[id]=Math.max(G.wn[id]||0,ms)}
 function hostPolice(dt,now,cars){
   if(!G.wn)G.wn={};
-  const want2=mode==='solo'?2:2;
+  const want2=G.md===1?4:2;if(polL.length>want2)polL.length=want2;
+  if(G.md===1&&!G.w)for(const c of cars)G.wn[c.id]=Math.max(G.wn[c.id]||0,4000);
   while(polL.length<want2){const b=newBot(polL.length);b.id='p'+polL.length;b.pol=true;b.st=PST;b.cd=0;b.tgt=null;polL.push(b)}
   for(const k in G.wn){G.wn[k]-=dt*1000;if(G.wn[k]<=0){delete G.wn[k];if(chased.has(k)){chased.delete(k);ev('esc',k)}}}
   for(const p of polL){
@@ -739,12 +748,12 @@ function hostPolice(dt,now,cars){
     botAI(p,dt,[...cars,...polL],now);
     if(p.tgt){const c=cars.find(c=>c.id===p.tgt);if(c&&Math.hypot(c.x-p.x,c.z-p.z)<4&&Math.abs((c.y||0)-(p.y||0))<2.2&&!c.sh){
       delete G.wn[c.id];chased.delete(c.id);slowCar(c.id,2200);const b=botsL.find(q=>q.id===c.id);if(b){b.spinU=now+1000;b.v*=.2}
-      ev('bust',c.id,p.id);if(G.pk.h===c.id&&!G.w)knock({id:c.id,x:c.x,z:c.z},p.id);p.tgt=null;p.cd=now+6000}}}
+      ev('bust',c.id,p.id);if(G.md===1){G.s[c.id]=Math.max(0,(G.s[c.id]||0)-2);freeT.set(c.id,0)}if(G.pk.h===c.id&&!G.w)knock({id:c.id,x:c.x,z:c.z},p.id);p.tgt=null;p.cd=now+(G.md===1?4000:6000)}}}
   G.po=polL.map(p=>[r2(p.x),r2(p.z),r2(p.r),r2(p.v),r2(p.y||0),p.tgt||''])}
 function hostStep(dt,now){
   if(!G)G=freshG();
   const players=[...others.values()].filter(o=>!o.bot).length+1;
-  const want=mode==='solo'?3:clamp(4-players,0,3);
+  const md=G.md||0,want=md===3?(players<=2?4:players<=6?6:players+players%2)-players:mode==='solo'?3:clamp(4-players,0,3);
   while(botsL.length<want)botsL.push(newBot(botsL.length));
   if(botsL.length>want)botsL.length=want;
   const cars=[{id:myId,x:me.x,z:me.z,y:me.y||0,vx:me.vx||0,vz:me.vz||0,sh:fx.shield>now,du:statOf(selCar).du}];
@@ -754,7 +763,17 @@ function hostStep(dt,now){
   G.b=botsL.map(b=>[r2(b.x),r2(b.z),r2(b.r),r2(b.v),r2(b.y||0)]);
   hostPolice(dt,now,cars);
   hostPowers(dt,now,cars);
-  if(G.w){G.wt-=dt*1000;if(G.wt<=0){G=freshG({});ev('new','')}return}
+  if(G.w){G.wt-=dt*1000;if(G.wt<=0){G=freshG({});freeT.clear();ev('new','')}return}
+  if(G.md===3){const ids=cars.map(c=>c.id),isB=i=>botsL.some(b=>b.id===i),pl=ids.filter(i=>!isB(i)).sort(),bt=ids.filter(isB),tm={};pl.forEach((id,i)=>tm[id]=i%2);
+    for(const id of bt){const n0=Object.values(tm).filter(v=>v===0).length,n1=Object.values(tm).filter(v=>v===1).length;tm[id]=n0<=n1?0:1}G.tm=tm}
+  if(G.md===1||G.md===2){G.tl-=dt*1000;G.pk={h:null,x:9999,z:9999,t:0};G.d={x:9999,z:9999};
+    if(G.md===1)for(const c of cars){const sl=G.sl&&G.sl[c.id]>0;let f=(freeT.get(c.id)||0)+(sl?0:dt);if(f>=5){f-=5;G.s[c.id]=Math.min(99,(G.s[c.id]||0)+1)}freeT.set(c.id,f)}
+    else for(const c of cars){let t=G.ta[c.id];if(!t){const p=randRoad(),d=farRoad(p,110);t=G.ta[c.id]=[r2(p.x),r2(p.z),r2(d.x),r2(d.z),0]}
+      if(!t[4]&&Math.hypot(c.x-t[0],c.z-t[1])<4&&(c.y||0)<2){t[4]=1;if(c.id===myId)sfx('pick')}
+      else if(t[4]&&Math.hypot(c.x-t[2],c.z-t[3])<7&&(c.y||0)<2){G.s[c.id]=(G.s[c.id]||0)+1;const p=randRoad(),d=farRoad(p,110);G.ta[c.id]=[r2(p.x),r2(p.z),r2(d.x),r2(d.z),0];ev('drop',c.id)}}
+    for(const k in G.ta)if(!cars.some(c=>c.id===k))delete G.ta[k];
+    if(G.md===1&&Object.values(G.s).some(v=>v>=15)||G.tl<=0){let best=null,bs=-1;for(const c of cars){const v=G.s[c.id]||0;if(v>bs){bs=v;best=c.id}}G.w=best||myId;G.wt=6000;ev('win',G.w)}
+    return}
   const pk=G.pk;
   if(!pk.h){
     if(pk.lt>0){pk.lt-=dt*1000;if(pk.lt<=0){const p=farRoad(G.d,60);pk.x=r2(p.x);pk.z=r2(p.z);pk.lt=0;ev('boom','')}}
@@ -767,8 +786,9 @@ function hostStep(dt,now){
     if(Math.hypot(h.x-G.d.x,h.z-G.d.z)<7&&(h.y||0)<2){
       G.s[h.id]=(G.s[h.id]||0)+1;
       const p=randRoad(),d=farRoad(p,140);G.pk={h:null,x:r2(p.x),z:r2(p.z),t:0};G.d={x:r2(d.x),z:r2(d.z)};
+      if(G.md===3){const t=G.tm[h.id]|0,sum=Object.entries(G.s).filter(([k])=>(G.tm[k]|0)===t).reduce((a,[,v])=>a+v,0);if(sum>=TWIN){G.w='T'+t;G.wt=6000;ev('win','T'+t)}else ev('drop',h.id);return}
       if(G.s[h.id]>=WIN){G.w=h.id;G.wt=6000;ev('win',h.id)}else ev('drop',h.id);return}
-    if(now>imm&&!h.sh)for(const c of cars){if(c.id!==h.id&&Math.hypot(c.x-h.x,c.z-h.z)<3.9&&Math.abs((c.y||0)-(h.y||0))<2.2){
+    if(now>imm&&!h.sh)for(const c of cars){if(G.md===3&&(G.tm[c.id]|0)===(G.tm[h.id]|0))continue;if(c.id!==h.id&&Math.hypot(c.x-h.x,c.z-h.z)<3.9&&Math.abs((c.y||0)-(h.y||0))<2.2){
       const rel=Math.hypot((c.vx||0)-(h.vx||0),(c.vz||0)-(h.vz||0));
       if(rel>13+3.5*(h.du||0)){knock(h,c.id);break}
       pk.h=c.id;imm=now+2000;want(c.id,15000);ev('steal',c.id,h.id);break}}
@@ -896,9 +916,10 @@ function drawBoard(){
   const ids=new Set([myId,...[...others.keys()].filter(k=>!others.get(k).pol)]);
   const rows=[...ids].map(id=>({id,n:nameOf(id),c:colOf(id),s:G?G.s[id]||0:0})).sort((a,b)=>b.s-a.s);
   const el=$('board');el.textContent='';
-  const hd=document.createElement('div');hd.style.cssText='font-size:12px;color:#cbb9a6;margin-bottom:2px';hd.textContent='Teslimat · ilk '+WIN+' kazanır';el.appendChild(hd);
+  const hd=document.createElement('div');hd.style.cssText='font-size:12px;color:#cbb9a6;margin-bottom:2px';const md=G?G.md:0;hd.textContent=md===1?'Polisten Kaçış · puan':md===2?'Zamana Karşı · teslimat':md===3?'Takım · '+TWIN+' teslimat kazanır':'Teslimat · ilk '+WIN+' kazanır';el.appendChild(hd);
+  if(md===3&&G){const tt=[0,0];for(const [k,v] of Object.entries(G.s))tt[G.tm[k]|0]+=v;const d=document.createElement('div');d.style.fontWeight='900';for(const t of [0,1]){const sp=document.createElement('span');sp.style.color=TEAMC[t];sp.textContent=TEAMN[t]+' '+tt[t]+(t?'':' · ');d.appendChild(sp)}el.appendChild(d)}
   for(const r of rows){const d=document.createElement('div');if(r.id===myId)d.className='me';
-    const i=document.createElement('i');i.style.background=r.c;d.appendChild(i);
+    const i=document.createElement('i');i.style.background=G&&G.md===3?TEAMC[G.tm[r.id]|0]:r.c;d.appendChild(i);
     const n=document.createElement('span');n.textContent=r.n+(r.id===myId?' (sen)':'');d.appendChild(n);
     if(G&&G.pk.h===r.id){const p=document.createElement('span');p.className='pk';p.textContent='■';p.title='Paket onda';d.appendChild(p)}
     const s=document.createElement('span');s.className='sc';s.textContent=r.s;d.appendChild(s);el.appendChild(d)}}
@@ -956,12 +977,12 @@ function frame(now){
   let tgt=null,objTxt='',objCls='';const wnt=G&&G.wn&&G.wn[myId]>0;
   if(G){
     if(lastEvN<0)lastEvN=G.en||0;
-    for(const e of (G.evs||[])){if(e.n<=lastEvN)continue;lastEvN=e.n;const mine=e.a===myId,who=mine?'Sen':nameOf(e.a),vic=e.b===myId?'seni':nameOf(e.b);
-      let bonus=0;if(mine&&e.k==='drop'){bonus=fx.double?80:40;fx.double=false;addCoins(bonus)}if(mine&&e.k==='drop')lbSend('teslim');if(mine&&e.k==='win'){addCoins(150);lbSend('teslim');setTimeout(()=>lbSend('kazanma'),1500)}if(mine&&e.k==='esc'){addCoins(25);sfx('drop');lbSend('kacis')}if(mine&&e.k==='bust'){sfx('lose');fx.spin=now+700}
+    for(const e of (G.evs||[])){if(e.n<=lastEvN)continue;lastEvN=e.n;const mine=e.a===myId,who=mine?'Sen':/^T[01]$/.test(e.a)?TEAMN[+e.a[1]]+' takım':nameOf(e.a),vic=e.b===myId?'seni':nameOf(e.b);
+      let bonus=0;if(mine&&e.k==='drop'){bonus=fx.double?80:40;fx.double=false;addCoins(bonus)}if(mine&&e.k==='drop')lbSend('teslim');const teamWin=e.k==='win'&&G.md===3&&e.a==='T'+(G.tm[myId]|0);if(teamWin||(mine&&e.k==='win')){addCoins(150);lbSend('teslim');setTimeout(()=>lbSend('kazanma'),1500)}if(mine&&e.k==='esc'){addCoins(25);sfx('drop');lbSend('kacis')}if(mine&&e.k==='bust'){sfx('lose');fx.spin=now+700}
       if(e.k==='spin'&&mine){fx.spin=now+1200;me.v*=.25;sfx('hit')}
       if(e.k==='knock'){const c=carPos(e.a);pkFly={x:c?c.x:G.pk.x,z:c?c.z:G.pk.z,y:c?(c.y||0)+2.5:2,t0:now};sfx('hit')}
       if(['pick','steal'].includes(e.k)&&(mine||e.b===myId))sfx(mine?'pick':'lose');if(e.k==='drop')sfx(mine?'drop':'lose');
-      const t={pick:mine?'Paketi aldın':who+' paketi aldı',steal:mine?'Paketi kaptın!':who+' paketi kaptı!',knock:(e.a===myId?'Paketi düşürdün!':nameOf(e.a)+' paketi düşürdü!'),drop:mine?'Teslim ettin! +'+bonus+' coin':who+' teslim etti!',boom:'Süre doldu, paket yeniden çıktı',win:mine?'Kazandın! +150 coin':who+' kazandı!',new:'Yeni tur başladı',
+      const t={pick:mine?'Paketi aldın':who+' paketi aldı',steal:mine?'Paketi kaptın!':who+' paketi kaptı!',knock:(e.a===myId?'Paketi düşürdün!':nameOf(e.a)+' paketi düşürdü!'),drop:mine?'Teslim ettin! +'+bonus+' coin':who+' teslim etti!',boom:'Süre doldu, paket yeniden çıktı',win:mine||(G.md===3&&e.a==='T'+(G.tm[myId]|0))?'Kazandın! +150 coin':who+' kazandı!',new:'Yeni tur başladı',
         spin:(mine?'Savruldun!':nameOf(e.a)+' savruldu!'),emp:mine?'EMP patlattın!':who+' EMP patlattı!',rocket:mine?vic+' roketle hedefe aldın!':who+' '+vic+' roketle hedefe aldı!',oil:mine?'Yola yağ döktün':who+' yola yağ döktü',bust:mine?'Polis seni yakaladı!':'Polis '+who+' yakaladı!',esc:mine?'Polisten kaçtın! +25 coin':who+' polisten kaçtı'}[e.k];
       if(t&&e.n>0&&(e.k!=='oil'||mine))toast(t)}
     const gv=G.gv&&G.gv[myId];if(gv&&gv[1]!==gotN){if(gotN!==-1&&!held){setHeld(gv[0]);sfx('box');toast(PW[gv[0]].n+': '+PW[gv[0]].d)}gotN=gv[1]}
@@ -970,20 +991,27 @@ function frame(now){
     const bxs=(G.bx||[]).filter(b=>b[2]<=0),bp=pool('bx',bxs.length,boxGeo,boxMat);bxs.forEach((b,i)=>{bp[i].position.set(b[0],1.6+Math.sin(now*.003+i)*.3,b[1]);bp[i].rotation.y=now*.002+i});
     const hz=G.hz||[],hp=pool('hz',hz.length,oilGeo,oilMat);hz.forEach((h,i)=>hp[i].position.set(h[0],.06,h[1]));
     const rk=G.rk||[],rp=pool('rk',rk.length,rkGeo,rkMat);rk.forEach((r,i)=>{rp[i].position.set(r[0],1.4,r[1]);const t=carPos(r[2]);if(t)rp[i].rotation.y=Math.atan2(t.x-r[0],t.z-r[1])});
-    meMesh.userData.ring.visible=holder;meMesh.userData.sh.visible=fx.shield>now;meMesh.userData.fl.visible=nit;if(nit)meMesh.userData.fl.scale.set(1,.8+Math.random()*.6,1);
-    for(const [id,o] of others){const u=o.mesh.userData;if(u.sir){const ph=(now/180|0)%2,on=!!o.tgt;u.sir[0].material.color.setHex(on&&ph?0xff2244:0x661018);u.sir[1].material.color.setHex(on&&!ph?0x2266ff:0x10204a);if(o.tgt===myId&&Math.hypot(o.x-me.x,o.z-me.z)<70&&now-(sirenT||0)>420){sirenT=now;sfx(ph?'sirA':'sirB')}}u.ring.visible=G.pk.h===id;u.sh.visible=!!o.sh;u.fl.visible=!!o.nt}
+    meMesh.userData.ring.visible=holder;if(G.md===3){meMesh.userData.ring.visible=true;meMesh.userData.ring.material.color.set(holder?'#ffcc33':TEAMC[G.tm[myId]|0])}meMesh.userData.sh.visible=fx.shield>now;meMesh.userData.fl.visible=nit;if(nit)meMesh.userData.fl.scale.set(1,.8+Math.random()*.6,1);
+    for(const [id,o] of others){const u=o.mesh.userData;if(u.sir){const ph=(now/180|0)%2,on=!!o.tgt;u.sir[0].material.color.setHex(on&&ph?0xff2244:0x661018);u.sir[1].material.color.setHex(on&&!ph?0x2266ff:0x10204a);if(o.tgt===myId&&Math.hypot(o.x-me.x,o.z-me.z)<70&&now-(sirenT||0)>420){sirenT=now;sfx(ph?'sirA':'sirB')}}u.ring.visible=G.pk.h===id;if(G.md===3&&!o.pol){u.ring.visible=true;u.ring.material.color.set(G.pk.h===id?'#ffcc33':TEAMC[G.tm[id]|0])}u.sh.visible=!!o.sh;u.fl.visible=!!o.nt}
     {const fb=[];if(nit)fb.push('Nitro');if(fx.shield>now)fb.push('Kalkan '+Math.ceil((fx.shield-now)/1000));if(fx.magnet>now)fb.push('Mıknatıs '+Math.ceil((fx.magnet-now)/1000));if(fx.double)fb.push('Çift Paket');if(slowed)fb.push('EMP: yavaş');
      const t=fb.join(' · ');if($('fxbar').dataset.t!==t){$('fxbar').dataset.t=t;$('fxbar').textContent='';for(const x of fb){const sp=document.createElement('span');sp.textContent=x;$('fxbar').appendChild(sp)}}}
     meMesh.userData.pk.visible=holder;for(const [id,o] of others)o.mesh.userData.pk.visible=G.pk.h===id;
     pkMesh.visible=!G.pk.h&&!G.w;{let py=0;if(pkFly){const u=(now-pkFly.t0)/600;if(u>=1||G.pk.h)pkFly=null;else{pkMesh.position.set(pkFly.x+(G.pk.x-pkFly.x)*u,0,pkFly.z+(G.pk.z-pkFly.z)*u);py=pkFly.y*(1-u)+Math.sin(u*Math.PI)*5}}if(!pkFly)pkMesh.position.set(G.pk.x,0,G.pk.z);pkMesh.position.y=py}pkMesh.userData.b.rotation.y+=dt*2;
-    dropMesh.visible=!G.w;dropMesh.position.set(G.d.x,0,G.d.z);
-    if(G.w){objTxt='Tur bitti';if($('win').style.display!=='grid'){$('win').style.display='grid';const w=$('winT');w.textContent='';const s=document.createElement('span');s.textContent=(G.w===myId?'Kazandın!':nameOf(G.w)+' kazandı!');w.appendChild(s);const sm=document.createElement('small');sm.textContent='Yeni tur birazdan başlıyor';w.appendChild(sm)}}
+    dropMesh.visible=!G.w&&G.md!==1;dropMesh.position.set(G.d.x,0,G.d.z);
+    if(G.md===1)pkMesh.visible=false;
+    if(G.md===2){const t=G.ta[myId];pkMesh.visible=!!t&&!t[4]&&!G.w;dropMesh.visible=!!t&&!!t[4]&&!G.w;if(t){pkMesh.position.set(t[0],0,t[1]);dropMesh.position.set(t[2],0,t[3])}}
+    if(G.md===2)meMesh.userData.pk.visible=!!(G.ta[myId]&&G.ta[myId][4]);
+    if(G.w){objTxt='Tur bitti';if($('win').style.display!=='grid'){$('win').style.display='grid';const w=$('winT');w.textContent='';const s=document.createElement('span');s.textContent=/^T[01]$/.test(G.w)?(G.w==='T'+(G.tm[myId]|0)?'Takımın kazandı!':TEAMN[+G.w[1]]+' takım kazandı!'):(G.w===myId?'Kazandın!':nameOf(G.w)+' kazandı!');w.appendChild(s);const sm=document.createElement('small');sm.textContent='Yeni tur birazdan başlıyor';w.appendChild(sm)}}
     else{$('win').style.display='none';
-      if(!G.pk.h){tgt=G.pk;objTxt='Sarı paketi kap'}
+      const tl=' · '+Math.ceil((G.tl||0)/1000)+' sn';
+      if(G.md===1){objTxt='🚨 Polisten kaç! 5 sn\'de +1 puan'+tl;objCls='hot'}
+      else if(G.md===2){const t=G.ta[myId];if(t){if(t[4]){tgt={x:t[2],z:t[3]};objTxt='Paketin sende, yeşil ışığa götür'+tl;objCls='go'}else{tgt={x:t[0],z:t[1]};objTxt='Kendi paketini al'+tl}}}
+      else if(G.md===3&&G.pk.h&&G.pk.h!==myId&&(G.tm[G.pk.h]|0)===(G.tm[myId]|0)){tgt=carPos(G.pk.h);objTxt='Paket takım arkadaşında ('+nameOf(G.pk.h)+'), onu koru!';objCls='go'}
+      else if(!G.pk.h){tgt=G.pk;objTxt='Sarı paketi kap'}
       else if(holder){tgt=G.d;objTxt='Paket sende! Yeşil ışığa götür · '+Math.ceil(G.pk.t/1000)+' sn';objCls='go'}
       else{tgt=carPos(G.pk.h);objTxt=nameOf(G.pk.h)+' pakette, çarp ve kap! · '+Math.ceil(G.pk.t/1000)+' sn';objCls='hot'}}
   }else objTxt='Oyun bilgisi bekleniyor…';
-  if(wnt){objTxt='🚨 Aranıyorsun · '+Math.ceil(G.wn[myId]/1000)+' sn kaç! · '+objTxt;objCls='hot'}
+  if(wnt&&G.md!==1){objTxt='🚨 Aranıyorsun · '+Math.ceil(G.wn[myId]/1000)+' sn kaç! · '+objTxt;objCls='hot'}
   if($('obj').textContent!==objTxt)$('obj').textContent=objTxt;$('obj').className=objCls;
   arrow.visible=!!tgt;
   if(tgt){arrow.position.set(me.x,4.8+(me.y||0),me.z);arrow.rotation.y=Math.atan2(tgt.x-me.x,tgt.z-me.z);arrow.material.color.set(holder?0x19d3b5:0xffcc33)}
@@ -1012,6 +1040,7 @@ function paintOf(ci){const v=paints[ci];return typeof v==='string'&&/^#[0-9a-f]{
 function setPreview(ci){if(preview)dropMeshObj(preview);const c=ci==null?selCar:ci;preview=makeCar(c,null,null,paintOf(c),cosOf(c))}
 function seg(id,list,get,set){const el=$(id);el.textContent='';
   list.forEach((x,i)=>{const b=document.createElement('button');b.textContent=x.n;if(i===get())b.className='on';b.onclick=()=>{set(i);seg(id,list,get,set)};el.appendChild(b)})}
+seg('modeSeg',MODES,()=>selMode,i=>{selMode=i;store.set('kk2.mode',i);$('modeD').textContent=MODES[i].d});$('modeD').textContent=MODES[selMode].d;
 seg('mapSeg',MAPS,()=>selMap,i=>{selMap=i;store.set('kk2.map',i);buildWorld(selMap,selWx);hideCoins()});
 seg('wxSeg',WX,()=>selWx,i=>{selWx=i;store.set('kk2.wx',i);buildWorld(selMap,selWx);hideCoins()});
 function hideCoins(){for(const c of coins)c.visible=false}
