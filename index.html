@@ -79,6 +79,14 @@ claude-share{display:inline-block;margin-top:8px}
 #toast.on{opacity:1}
 #spd{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);font-weight:900;font-size:26px;text-shadow:0 2px 0 #1c1622}
 #spd small{font-size:13px;font-weight:500}
+#powB{position:fixed;right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 8px);display:none;flex-direction:column;align-items:center;justify-content:center;width:96px;height:64px;border-radius:16px;background:rgba(28,22,34,.85);border:3px solid rgba(255,255,255,.2);line-height:1.1;z-index:3}
+#powB b{font-size:15px}#powB small{font-size:11px;color:var(--soft)}
+#powB.has{border-color:var(--gold);animation:pp 1s infinite alternate}
+@keyframes pp{to{transform:scale(1.06)}}
+body.touch #powB{right:14px;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 108px)}
+#fxbar{position:absolute;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 40px);transform:translateX(-50%);display:flex;gap:6px}
+body.touch #fxbar{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 136px)}
+#fxbar span{background:rgba(28,22,34,.82);border-radius:10px;padding:3px 8px;font-size:12px;font-weight:700}
 #tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 #touch{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:flex-end;padding:14px;padding-bottom:max(14px,env(safe-area-inset-bottom));pointer-events:none}
 #touch .grp{display:flex;gap:12px;align-items:flex-end;pointer-events:auto}
@@ -99,7 +107,7 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
 <canvas id="cv"></canvas>
 
 <div id="lobby"><div id="card">
-  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 6</small>
+  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 7</small>
   <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><span class="coin" id="walL">0</span></div>
   <section id="pPlay">
     <p>Tek paket var: kap, yeşil ışığa yetiştir. Diğerleri çarpıp elinden alabilir. İlk 5 teslimat kazanır. Yoldaki coinlerle garajdan yeni araba al.</p>
@@ -139,7 +147,9 @@ body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-
   <div id="obj"></div>
   <div id="toast"></div>
   <div id="spd">0 <small>km/s</small></div>
+  <div id="fxbar"></div>
 </div>
+<button id="powB" aria-label="Gücü kullan"><b id="powN">Güç yok</b><small id="powK">kutu topla</small></button>
 <div id="touch">
   <div class="grp"><button class="tb" id="tL" aria-label="Sola">◀</button><button class="tb" id="tR" aria-label="Sağa">▶</button></div>
   <div class="grp"><button class="tb" id="tHb">El<br>freni</button><button class="tb" id="tBrk">Fren</button><button class="tb" id="tGas">GAZ</button></div>
@@ -155,6 +165,9 @@ const COLS=['#e63946','#3a86ff','#2a9d8f','#8338ec','#ff006e','#06d6a0','#fb5607
 const BOTN=['Kartal','Şimşek','Pala','Bulut'];
 let N=7,RW=16,BW=36,CELL=RW+BW,H=(N*BW+(N+1)*RW)/2;
 const HB=6.5;
+const PW={nitro:{n:'Nitro',c:'#ff7a1a',d:'kısa süre çok hızlı'},shield:{n:'Kalkan',c:'#4cc9f0',d:'paket çalınamaz'},oil:{n:'Yağ',c:'#5a4a3a',d:'arkana yağ dök'},magnet:{n:'Mıknatıs',c:'#e63946',d:'coinleri çeker'},emp:{n:'EMP',c:'#8338ec',d:'yakındakileri yavaşlat'},rocket:{n:'Roket',c:'#ffcc33',d:'öndekine roket'},double:{n:'Çift Paket',c:'#06d6a0',d:'sonraki teslimat 2 kat coin'}};
+const PWK=Object.keys(PW);
+const GVER=6;
 let LAY={closed:new Set(),ov:[],tun:[]};
 const roadC=k=>-H+RW/2+k*CELL;
 const WIN=5,PK_TIME=45000;
@@ -193,6 +206,14 @@ const WX=[
  {n:'Sisli',sky:0xc9c3bb,f0:8,f1:85,hemi:.8,sun:.3,grip:7.5},
  {n:'Gece',sky:0x121828,f0:60,f1:260,hemi:.22,sun:.04,grip:9,night:1}
 ];
+
+// ---------- sound (synthesized, no files) ----------
+let AC=null;function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(_){AC=null}}if(AC&&AC.state==='suspended')AC.resume().catch(()=>{});return AC}
+addEventListener('pointerdown',audio,{once:false,passive:true});addEventListener('keydown',audio,{passive:true});
+function tone(f,d,type,vol,f2){const a=AC;if(!a)return;try{const o=a.createOscillator(),g=a.createGain();o.type=type||'square';o.frequency.setValueAtTime(f,a.currentTime);if(f2)o.frequency.exponentialRampToValueAtTime(f2,a.currentTime+d);g.gain.setValueAtTime(vol||.08,a.currentTime);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+d);o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(_){}}
+function noise(d,vol){const a=AC;if(!a)return;try{const b=a.createBuffer(1,a.sampleRate*d,a.sampleRate),x=b.getChannelData(0);for(let i=0;i<x.length;i++)x[i]=(Math.random()*2-1)*(1-i/x.length);const s=a.createBufferSource(),g=a.createGain();g.gain.value=vol||.15;s.buffer=b;s.connect(g);g.connect(a.destination);s.start()}catch(_){}}
+const SFX={coin:()=>tone(880,.08,'square',.05,1320),box:()=>{tone(523,.08);setTimeout(()=>tone(784,.1),70);setTimeout(()=>tone(1046,.12),140)},nitro:()=>{noise(.5,.18);tone(120,.5,'sawtooth',.06,480)},hit:()=>{noise(.25,.3);tone(90,.25,'square',.08,40)},pick:()=>tone(660,.12,'triangle',.08,990),drop:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,.14,'triangle',.08),i*90))},lose:()=>tone(330,.3,'sawtooth',.06,110),emp:()=>tone(1400,.4,'sine',.07,80),rocket:()=>{noise(.35,.12);tone(300,.35,'sawtooth',.05,900)},shield:()=>tone(440,.3,'sine',.07,880),oil:()=>tone(200,.25,'triangle',.07,90)};
+function sfx(k){if(!audio())return;const f=SFX[k];if(f)f()}
 
 // ---------- three.js ----------
 const renderer=new THREE.WebGLRenderer({antialias:true,canvas:$('cv')});
@@ -358,6 +379,9 @@ function makeCar(ci,name,lcol,paint){
   for(const [x,z] of [[-1,1],[1,1],[-1,-1],[1,-1]]){const w=new THREE.Mesh(gWh,mWh);w.rotation.z=Math.PI/2;w.position.set(x*d.wid/2,.42,z*d.len*.32);g.add(w)}
   for(const x of [-.65,.65]){const h=new THREE.Mesh(gLt,mHead);h.position.set(x,y0+d.h*.6,d.len/2+.01);g.add(h);const t=new THREE.Mesh(gLt,mTail);t.position.set(x,y0+d.h*.6,-d.len/2-.01);g.add(t)}
   const pk=new THREE.Mesh(gPk,mPk);pk.position.set(0,top+ch+.8,-.3);pk.visible=false;g.add(pk);g.userData.pk=pk;
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(2.9,.18,6,28),new THREE.MeshBasicMaterial({color:0xffcc33}));ring.rotation.x=Math.PI/2;ring.position.y=.15;ring.visible=false;g.add(ring);g.userData.ring=ring;
+  const sh=new THREE.Mesh(new THREE.SphereGeometry(3,16,10),new THREE.MeshBasicMaterial({color:0x4cc9f0,transparent:true,opacity:.28,depthWrite:false}));sh.position.y=1.2;sh.visible=false;g.add(sh);g.userData.sh=sh;
+  const fl=new THREE.Mesh(new THREE.ConeGeometry(.45,2.4,8),new THREE.MeshBasicMaterial({color:0xff7a1a}));fl.rotation.x=-Math.PI/2;fl.position.set(0,y0+.35,-d.len/2-1.2);fl.visible=false;g.add(fl);g.userData.fl=fl;
   if(name){const l=label(name,lcol||d.c);l.position.y=top+ch+1.9;g.add(l)}
   scene.add(g);return g}
 function dropMeshObj(g){scene.remove(g);g.traverse(o=>{if(o.geometry&&o.geometry!==gWh&&o.geometry!==gLt&&o.geometry!==gPk)o.geometry.dispose()})}
@@ -374,6 +398,14 @@ const dropMesh=new THREE.Group();
 scene.add(dropMesh);dropMesh.visible=false;
 const arrow=new THREE.Mesh(new THREE.ConeGeometry(.7,2.2,4),new THREE.MeshBasicMaterial({color:0xffcc33,depthTest:false}));
 arrow.geometry.rotateX(Math.PI/2);arrow.renderOrder=6;scene.add(arrow);arrow.visible=false;
+
+// power boxes, oil puddles, rockets (pooled meshes, driven by the game state)
+function qTex(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');const gr=g.createLinearGradient(0,0,64,64);gr.addColorStop(0,'#ff7a1a');gr.addColorStop(1,'#ff006e');g.fillStyle=gr;g.fillRect(0,0,64,64);g.strokeStyle='#fff';g.lineWidth=4;g.strokeRect(3,3,58,58);g.fillStyle='#fff';g.font='900 44px Rubik,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('?',32,35);return new THREE.CanvasTexture(c)}
+const boxGeo=new THREE.BoxGeometry(1.8,1.8,1.8),boxMat=new THREE.MeshBasicMaterial({map:qTex()});
+const oilGeo=new THREE.CircleGeometry(3,20),oilMat=new THREE.MeshBasicMaterial({color:0x1a1410,transparent:true,opacity:.85});oilGeo.rotateX(-Math.PI/2);
+const rkGeo=new THREE.ConeGeometry(.45,2,8),rkMat=new THREE.MeshBasicMaterial({color:0xff3030});rkGeo.rotateX(Math.PI/2);
+const pools={bx:[],hz:[],rk:[]};
+function pool(name,n,geo,mat){const a=pools[name];while(a.length<n){const m=new THREE.Mesh(geo,mat);scene.add(m);a.push(m)}for(let i=0;i<a.length;i++)a[i].visible=i<n;return a}
 
 // coins (each player collects their own)
 const coinGeo=new THREE.CylinderGeometry(.9,.9,.22,18);coinGeo.rotateX(Math.PI/2);
@@ -428,19 +460,27 @@ let mode=null,roomNS=null,nr=null,myId='me',myName='Sürücü',myCol=0,code='',j
 let wallet=store.get('kk2.coins',0)|0,owned=store.get('kk2.own',[0]),selCar=store.get('kk2.car',0)|0,selMap=store.get('kk2.map',0)|0,selWx=store.get('kk2.wx',0)|0;
 if(!Array.isArray(owned))owned=[0];if(!owned.includes(selCar))selCar=0;selMap=clamp(selMap,0,MAPS.length-1);selWx=clamp(selWx,0,WX.length-1);
 const me={x:0,z:0,r:0,v:0};let meMesh=null,preview=null;
-let G=null,isHost=false,imm=0,lastEvN=0,botsL=[],sentG=false;
+let G=null,isHost=false,imm=0,pkNB=0,lastEvN=0,botsL=[],sentG=false;
+let held=null,gotN=-1,actN=0,myAct=null;const fx={nitro:0,shield:0,magnet:0,spin:0,double:false};
+const lastAct=new Map(),lastGive=new Map();let pkFly=null;
 const others=new Map();
 const keys={};let tL=false,tR=false,tGas=false,tBrk=false,tHb=false;
 
 function freshG(keepS){const p=randRoad(),d=farRoad(p,140);
-  return {m:G?G.m:selMap,wx:G?G.wx:selWx,pk:{h:null,x:r2(p.x),z:r2(p.z),t:0},d:{x:r2(d.x),z:r2(d.z)},s:keepS||{},b:[],w:null,wt:0,ev:G?G.ev:{k:'',a:'',n:0}}}
+  return {m:G?G.m:selMap,wx:G?G.wx:selWx,pk:{h:null,x:r2(p.x),z:r2(p.z),t:0},d:{x:r2(d.x),z:r2(d.z)},s:keepS||{},b:[],w:null,wt:0,evs:G?G.evs:[],en:G?G.en:0,bx:G?G.bx:[],hz:[],rk:[],sl:{},gv:G?G.gv:{}}}
 function cleanG(g){
   if(!g||typeof g!=='object')return null;
-  const pk=g.pk&&typeof g.pk==='object'?g.pk:{},d=g.d&&typeof g.d==='object'?g.d:{},ev=g.ev&&typeof g.ev==='object'?g.ev:{};
+  const pk=g.pk&&typeof g.pk==='object'?g.pk:{},d=g.d&&typeof g.d==='object'?g.d:{};const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';const arr=(v,n)=>Array.isArray(v)?v.slice(0,n):[];
   const o={m:clamp(num(g.m)|0,0,MAPS.length-1),wx:clamp(num(g.wx)|0,0,WX.length-1),
     pk:{h:typeof pk.h==='string'?pk.h.slice(0,48):null,x:clamp(num(pk.x),-H,H),z:clamp(num(pk.z),-H,H),t:num(pk.t)},
     d:{x:clamp(num(d.x),-H,H),z:clamp(num(d.z),-H,H)},s:Object.create(null),b:[],w:typeof g.w==='string'?g.w.slice(0,48):null,wt:num(g.wt),
-    ev:{k:String(ev.k||'').slice(0,10),a:String(ev.a||'').slice(0,48),n:num(ev.n)}};
+    en:num(g.en),evs:arr(g.evs,8).filter(e=>e&&typeof e==='object').map(e=>({k:str(e.k,10),a:str(e.a,48),b:str(e.b,48),n:num(e.n)})),
+    bx:arr(g.bx,10).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),num(a[2])]:[0,0,1]),
+    hz:arr(g.hz,8).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),num(a[2]),str(a[3],48)]:[0,0,0,'']),
+    rk:arr(g.rk,6).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),str(a[2],48),num(a[3]),str(a[4],48)]:[0,0,'',0,'']),
+    sl:Object.create(null),gv:Object.create(null)};
+  if(g.sl&&typeof g.sl==='object')for(const [k,v] of Object.entries(g.sl).slice(0,24))o.sl[String(k).slice(0,48)]=clamp(num(v),0,10000);
+  if(g.gv&&typeof g.gv==='object')for(const [k,v] of Object.entries(g.gv).slice(0,24))if(Array.isArray(v)&&PW[v[0]])o.gv[String(k).slice(0,48)]=[v[0],num(v[1])];
   if(g.s&&typeof g.s==='object')for(const [k,v] of Object.entries(g.s).slice(0,24))o.s[String(k).slice(0,48)]=clamp(num(v)|0,0,99);
   if(Array.isArray(g.b))o.b=g.b.slice(0,6).map(a=>Array.isArray(a)?[clamp(num(a[0]),-250,250),clamp(num(a[1]),-250,250),num(a[2]),clamp(num(a[3]),-20,45),clamp(num(a[4]),0,HB)]:[0,0,0,0,0]);
   return o}
@@ -455,7 +495,7 @@ function botTarget(b){
   if(!G.pk.h)return {x:G.pk.x,z:G.pk.z};
   if(G.pk.h===b.id)return {x:G.d.x,z:G.d.z};
   return carPos(G.pk.h)}
-function botAI(b,dt,all){
+function botAI(b,dt,all,now){
   const tg=botTarget(b);
   let tx=roadC(b.wp[0]),tz=roadC(b.wp[1]);
   if(Math.hypot(tx-b.x,tz-b.z)<7){
@@ -474,7 +514,8 @@ function botAI(b,dt,all){
     const diff=wrap(Math.atan2(tx-b.x,tz-b.z)-b.r);
     str=clamp(-diff*2.5,-1,1);thr=Math.abs(diff)>1.3?.35:1;if(Math.abs(diff)>.55&&b.v>15)thr=-.4;
     if(Math.abs(b.v)<1.5){b.stuck+=dt;if(b.stuck>1.1){b.rev=.9;b.revS=-str||1;b.stuck=0}}else b.stuck=0}
-  drive(b,BOTST,thr,str,false,dt,BOTST.v*(G&&G.pk.h===b.id?.9:1));
+  if(b.spinU>now){thr=0;str=0;b.r=wrap(b.r+9*dt)}
+  drive(b,BOTST,thr,str,false,dt,BOTST.v*(G&&G.pk.h===b.id?.93:1)*(b.nitroU>now?1.45:1)*(b.slowU>now?.55:1));
   bump(b,all.filter(o=>o.id!==b.id))}
 function carPos(id){
   if(id===myId)return {x:me.x,z:me.z};
@@ -482,22 +523,62 @@ function carPos(id){
   const o=others.get(id);return o?{x:o.x,z:o.z}:null}
 
 // ---------- host rules ----------
-function ev(k,a){G.ev={k,a,n:(G.ev.n||0)+1}}
+function ev(k,a,b){G.en=(G.en||0)+1;G.evs=(G.evs||[]).concat([{k,a,b:b||'',n:G.en}]).slice(-6)}
+function knock(h,by){const pk=G.pk;let p=null;
+  for(let i=0;i<8&&!p;i++){const a=Math.random()*Math.PI*2,q={x:h.x+Math.sin(a)*9,z:h.z+Math.cos(a)*9};if(roadFree(q.x,q.z))p=q}
+  p=p||{x:h.x,z:h.z};pk.h=null;pk.x=r2(p.x);pk.z=r2(p.z);pk.lt=20000;pkNB=performance.now()+700;imm=performance.now()+1200;ev('knock',h.id,by||'')}
+function holdsPower(c){if(c.id===myId)return !!held;const b=botsL.find(q=>q.id===c.id);if(b)return !!b.pw;return !!c.hp}
+function give(c,k,now){if((lastGive.get(c.id)||0)>now-1500)return false;lastGive.set(c.id,now);const b=botsL.find(q=>q.id===c.id);
+  if(b){b.pw=k;b.pwT=now;return true}const g=G.gv[c.id];G.gv[c.id]=[k,(g?g[1]:0)+1];return true}
+function slowCar(id,ms){const b=botsL.find(q=>q.id===id);if(b)b.slowU=performance.now()+ms;else G.sl[id]=ms}
+function hitCar(id,by){const b=botsL.find(q=>q.id===id);if(b){b.spinU=performance.now()+1200;b.v*=.25}
+  ev('spin',id,by||'');if(G.pk.h===id&&!G.w){const c=carPos(id);if(c)knock({id,x:c.x,z:c.z},by)}}
+function applyAct(c,a,now){
+  if(a.k==='oil'){G.hz.push([r2(a.x),r2(a.z),12000,c.id]);if(G.hz.length>6)G.hz.shift();ev('oil',c.id)}
+  else if(a.k==='emp'){ev('emp',c.id);for(const o of carsCache)if(o.id!==c.id&&Math.hypot(o.x-c.x,o.z-c.z)<30)slowCar(o.id,2600)}
+  else if(a.k==='rocket'){const t=carsCache.find(o=>o.id===a.t);if(t){G.rk.push([r2(c.x),r2(c.z),t.id,4000,c.id]);if(G.rk.length>4)G.rk.shift();ev('rocket',c.id,t.id)}}}
+let carsCache=[];
+function hostPowers(dt,now,cars){
+  carsCache=cars;
+  if(!G.bx||!G.bx.length)G.bx=Array.from({length:8},()=>{const p=anyRoad();return [r2(p.x),r2(p.z),0]});
+  if(!G.hz)G.hz=[];if(!G.rk)G.rk=[];if(!G.sl)G.sl={};if(!G.gv)G.gv={};
+  for(const b of G.bx){if(b[2]>0){b[2]-=dt*1000;if(b[2]<=0){const p=anyRoad();b[0]=r2(p.x);b[1]=r2(p.z);b[2]=0}continue}
+    for(const c of cars)if(Math.hypot(c.x-b[0],c.z-b[1])<3.3&&(c.y||0)<2&&!holdsPower(c)){if(give(c,PWK[(Math.random()*PWK.length)|0],now)){b[2]=8000;break}}}
+  G.hz=G.hz.filter(h=>(h[2]-=dt*1000)>0);
+  for(const b of botsL)if(!(b.spinU>now))for(const h of G.hz)if(h[3]!==b.id&&Math.hypot(b.x-h[0],b.z-h[1])<3.2){b.spinU=now+1100;break}
+  G.rk=G.rk.filter(r=>{const t=cars.find(c=>c.id===r[2]);if(!t)return false;const dx=t.x-r[0],dz=t.z-r[1],d=Math.hypot(dx,dz);
+    if(d<3){hitCar(t.id,r[4]);return false}const st=Math.min(d,58*dt);r[0]=r2(r[0]+dx/d*st);r[1]=r2(r[1]+dz/d*st);r[3]-=dt*1000;return r[3]>0});
+  for(const k in G.sl){G.sl[k]-=dt*1000;if(G.sl[k]<=0)delete G.sl[k]}
+  if(myAct){applyAct(cars[0],myAct,now);myAct=null}
+  for(const c of cars){const a=c.act;if(!a||c.id===myId)continue;const ln=lastAct.get(c.id);
+    if(ln===undefined){lastAct.set(c.id,a.n);continue}if(a.n>ln){lastAct.set(c.id,a.n);applyAct(c,a,now)}}
+  for(const b of botsL)if(b.pw)botUsePower(b,now,cars)}
+function botUsePower(b,now,cars){const k=b.pw,hold=G.pk.h===b.id,h=G.pk.h&&cars.find(c=>c.id===G.pk.h),dH=h?Math.hypot(h.x-b.x,h.z-b.z):1e9,late=now-b.pwT>7000;
+  let use=false;
+  if(k==='nitro')use=!hold||late||true;
+  else if(k==='shield')use=hold||late;
+  else if(k==='rocket'){if(h&&!hold&&dH<90){applyAct(b,{k:'rocket',t:h.id},now);use=true}else use=late}
+  else if(k==='emp'){if(h&&!hold&&dH<28){applyAct(b,{k:'emp'},now);use=true}else use=late}
+  else if(k==='oil'){if(hold&&now-b.pwT>2500){applyAct(b,{k:'oil',x:b.x-Math.sin(b.r)*4,z:b.z-Math.cos(b.r)*4},now);use=true}else use=late}
+  else use=now-b.pwT>3000;
+  if(use){if(k==='nitro')b.nitroU=now+2500;if(k==='shield')b.shU=now+6000;b.pw=null}}
 function hostStep(dt,now){
   if(!G)G=freshG();
   const players=[...others.values()].filter(o=>!o.bot).length+1;
   const want=mode==='solo'?3:clamp(4-players,0,3);
   while(botsL.length<want)botsL.push(newBot(botsL.length));
   if(botsL.length>want)botsL.length=want;
-  const cars=[{id:myId,x:me.x,z:me.z,y:me.y||0}];
-  for(const [id,o] of others)if(!o.bot)cars.push({id,x:o.x,z:o.z,y:o.y||0});
+  const cars=[{id:myId,x:me.x,z:me.z,y:me.y||0,vx:me.vx||0,vz:me.vz||0,sh:fx.shield>now}];
+  for(const [id,o] of others)if(!o.bot)cars.push({id,x:o.x,z:o.z,y:o.y||0,vx:Math.sin(o.tr||0)*(o.tv||0),vz:Math.cos(o.tr||0)*(o.tv||0),sh:!!o.sh,hp:o.hp,act:o.act});
   for(const b of botsL)cars.push(b);
-  for(const b of botsL)botAI(b,dt,cars);
+  for(const b of botsL){b.sh=b.shU>now;botAI(b,dt,cars,now)}
   G.b=botsL.map(b=>[r2(b.x),r2(b.z),r2(b.r),r2(b.v),r2(b.y||0)]);
+  hostPowers(dt,now,cars);
   if(G.w){G.wt-=dt*1000;if(G.wt<=0){G=freshG({});ev('new','')}return}
   const pk=G.pk;
   if(!pk.h){
-    for(const c of cars)if(Math.hypot(c.x-pk.x,c.z-pk.z)<3.8&&(c.y||0)<2){pk.h=c.id;pk.t=PK_TIME;imm=now+1500;ev('pick',c.id);break}
+    if(pk.lt>0){pk.lt-=dt*1000;if(pk.lt<=0){const p=farRoad(G.d,60);pk.x=r2(p.x);pk.z=r2(p.z);pk.lt=0;ev('boom','')}}
+    if(now>=pkNB)for(const c of cars)if(Math.hypot(c.x-pk.x,c.z-pk.z)<3.8&&(c.y||0)<2){pk.lt=0;pk.h=c.id;pk.t=PK_TIME;imm=now+1500;ev('pick',c.id);break}
   }else{
     const h=cars.find(c=>c.id===pk.h);
     if(!h){pk.h=null;return}
@@ -507,13 +588,17 @@ function hostStep(dt,now){
       G.s[h.id]=(G.s[h.id]||0)+1;
       const p=randRoad(),d=farRoad(p,140);G.pk={h:null,x:r2(p.x),z:r2(p.z),t:0};G.d={x:r2(d.x),z:r2(d.z)};
       if(G.s[h.id]>=WIN){G.w=h.id;G.wt=6000;ev('win',h.id)}else ev('drop',h.id);return}
-    if(now>imm)for(const c of cars){if(c.id!==h.id&&Math.hypot(c.x-h.x,c.z-h.z)<3.9&&Math.abs((c.y||0)-(h.y||0))<2.2){pk.h=c.id;imm=now+2000;ev('steal',c.id);break}}
+    if(now>imm&&!h.sh)for(const c of cars){if(c.id!==h.id&&Math.hypot(c.x-h.x,c.z-h.z)<3.9&&Math.abs((c.y||0)-(h.y||0))<2.2){
+      const rel=Math.hypot((c.vx||0)-(h.vx||0),(c.vz||0)-(h.vz||0));
+      if(rel>13){knock(h,c.id);break}
+      pk.h=c.id;imm=now+2000;ev('steal',c.id,h.id);break}}
   }}
 
 // ---------- room sync ----------
 function syncRoom(now){
   const ps=nr.peers();const self=ps.find(p=>p.sameTab);if(self)myId=self.peer;
-  const players=ps.filter(p=>!p.sameTab&&p.kind==='viewer'&&p.presence&&typeof p.presence.x==='number');
+  const players=ps.filter(p=>!p.sameTab&&p.kind==='viewer'&&p.presence&&typeof p.presence.x==='number'&&p.presence.vr===GVER);
+  if(!syncRoom.warned&&ps.some(p=>!p.sameTab&&p.presence&&typeof p.presence.x==='number'&&p.presence.vr!==GVER)){syncRoom.warned=1;toast('Odadaki biri eski sürümde, sayfayı yenilesin')}
   const seen=new Set();
   for(const p of players){
     const pr=p.presence;let o=others.get(p.peer);
@@ -521,7 +606,8 @@ function syncRoom(now){
     const ci=clamp(num(pr.c)|0,0,COLS.length-1),ck=clamp(num(pr.k)|0,0,CARS.length-1),pc=typeof pr.pc==='string'&&/^#[0-9a-f]{6}$/i.test(pr.pc)?pr.pc:null;
     if(!o||o.name!==nm||o.ci!==ci||o.ck!==ck||o.pc!==pc){if(o)dropMeshObj(o.mesh);
       o={...(o||{x:num(pr.x),z:num(pr.z),r:num(pr.r)}),name:nm,ci,ck,pc,col:COLS[ci],bot:false,mesh:makeCar(ck,nm,COLS[ci],pc)};others.set(p.peer,o)}
-    o.ty=clamp(num(pr.y),0,HB);o.tx=clamp(num(pr.x),-250,250);o.tz=clamp(num(pr.z),-250,250);o.tr=num(pr.r);o.tv=clamp(num(pr.v),-20,45);o.ts=p.updatedAt;seen.add(p.peer)}
+    o.ty=clamp(num(pr.y),0,HB);o.hp=typeof pr.hp==='string'&&PW[pr.hp]?pr.hp:'';o.sh=pr.sh===1;o.nt=pr.nt===1;
+    o.act=pr.act&&typeof pr.act==='object'&&['oil','emp','rocket'].includes(pr.act.k)?{k:pr.act.k,n:num(pr.act.n),x:clamp(num(pr.act.x),-250,250),z:clamp(num(pr.act.z),-250,250),t:typeof pr.act.t==='string'?pr.act.t.slice(0,48):''}:null;o.tx=clamp(num(pr.x),-250,250);o.tz=clamp(num(pr.z),-250,250);o.tr=num(pr.r);o.tv=clamp(num(pr.v),-20,45);o.ts=p.updatedAt;seen.add(p.peer)}
   for(const [id,o] of others)if(!o.bot&&!seen.has(id)){dropMeshObj(o.mesh);others.delete(id)}
   const host=self?[myId,...players.map(p=>p.peer)].sort()[0]:null;
   const hp=host&&host!==myId?ps.find(p=>p.peer===host):null;
@@ -530,10 +616,10 @@ function syncRoom(now){
   const wasHost=isHost;
   isHost=!!self&&host===myId&&(now-joinedAt>1800||!!G);
   if(!isHost&&anyG)G=anyG;
-  if(isHost&&!wasHost&&G)botsL=G.b.map((a,i)=>({...newBot(i),x:a[0],z:a[1],r:a[2],v:a[3],y:a[4]||0,lvl:(a[4]||0)>.3?1:0,wp:[nodeK(a[0]),nodeK(a[1])]}));
+  if(isHost&&!wasHost&&G)botsL=G.b.map((a,i)=>({...newBot(i),pw:null,x:a[0],z:a[1],r:a[2],v:a[3],y:a[4]||0,lvl:(a[4]||0)>.3?1:0,wp:[nodeK(a[0]),nodeK(a[1])]}));
   if(!isHost)botsL=[];
   if(now-(syncRoom.t||0)>66){syncRoom.t=now;
-    const p={n:myName,c:myCol,k:selCar,pc:paintOf(selCar),x:r2(me.x),z:r2(me.z),r:r2(me.r),v:r2(me.v),y:r2(me.y||0)};
+    const p={n:myName,c:myCol,k:selCar,pc:paintOf(selCar),x:r2(me.x),z:r2(me.z),r:r2(me.r),v:r2(me.v),y:r2(me.y||0),vr:GVER,hp:held||'',sh:fx.shield>now?1:0,nt:fx.nitro>now?1:0,act:lastMyAct};
     if(isHost&&G){p.g=G;sentG=true}else if(sentG){p.g=null;sentG=false}
     nr.presence(p).catch(()=>{})}}
 
@@ -559,8 +645,24 @@ function smoothOthers(dt,now){
 function addCoins(n){wallet+=n;store.set('kk2.coins',wallet);$('walP').textContent=wallet;$('walL').textContent=wallet;
   const el=$('walP');el.classList.add('pop');setTimeout(()=>el.classList.remove('pop'),150)}
 
+// ---------- powers (client side) ----------
+let lastMyAct=null;
+function setHeld(k){held=k;const b=$('powB');b.classList.toggle('has',!!k);$('powN').textContent=k?PW[k].n:'Güç yok';$('powK').textContent=k?(touchUI?'dokun: kullan':'E: kullan'):'kutu topla';b.style.borderColor=k?PW[k].c:''}
+function rocketTarget(){let best=null,bs=1e9;for(const [id,o] of others){const dx=o.x-me.x,dz=o.z-me.z,d=Math.hypot(dx,dz);if(d>110||d<2)continue;
+  const ang=Math.abs(wrap(Math.atan2(dx,dz)-me.r));if(ang>1.1)continue;const sc=d+ang*40-(G&&G.pk.h===id?60:0);if(sc<bs){bs=sc;best=id}}return best}
+function usePower(){if(!mode||!held||!G)return;const k=held,now=performance.now();
+  if(k==='nitro'){fx.nitro=now+2500;sfx('nitro')}
+  else if(k==='shield'){fx.shield=now+6000;sfx('shield')}
+  else if(k==='magnet'){fx.magnet=now+8000;sfx('shield')}
+  else if(k==='double'){fx.double=true;toast('Sonraki teslimat 2 kat coin!');sfx('box')}
+  else{const a={k,n:++actN,x:r2(me.x-Math.sin(me.r)*4.5),z:r2(me.z-Math.cos(me.r)*4.5)};
+    if(k==='rocket'){a.t=rocketTarget();if(!a.t){toast('Önünde hedef yok');return}sfx('rocket')}else sfx(k==='emp'?'emp':'oil');
+    lastMyAct=a;if(isHost)myAct=a}
+  setHeld(null)}
+$('powB').addEventListener('click',usePower);
+
 // ---------- input ----------
-addEventListener('keydown',e=>{keys[e.code]=true;if(mode&&e.code==='KeyR')rescue();if(mode&&/Arrow|Space/.test(e.code))e.preventDefault()});
+addEventListener('keydown',e=>{keys[e.code]=true;if(mode&&e.code==='KeyR')rescue();if(mode&&(e.code==='KeyE'||e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat)usePower();if(mode&&/Arrow|Space/.test(e.code))e.preventDefault()});
 addEventListener('keyup',e=>{keys[e.code]=false});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
 function hold(id,set){const el=$(id);
@@ -628,20 +730,40 @@ function frame(now){
   if(G&&(G.m!==curMap||G.wx!==curWx))buildWorld(G.m,G.wx);
   updateBots();smoothOthers(dt,now);
   const holder=G&&G.pk.h===myId;
-  drive(me,st,G&&G.w?0:thr,str,hb,dt,st.v*(holder?.9:1));
+  const slowed=G&&G.sl&&G.sl[myId]>0,nit=fx.nitro>now,spin=fx.spin>now;
+  if(G&&G.hz&&!spin)for(const h of G.hz)if(h[3]!==myId&&Math.hypot(me.x-h[0],me.z-h[1])<3.2&&(me.y||0)<1){fx.spin=now+1100;sfx('oil');toast('Yağa bastın!');break}
+  if(spin)me.r=wrap(me.r+9*dt);
+  drive(me,nit?{...st,a:st.a*2.2}:st,G&&G.w||spin?0:(nit?1:thr),spin?0:str,hb,dt,st.v*(holder?.93:1)*(nit?1.45:1)*(slowed?.55:1));
   bump(me,[...others.values()]);
   if(isHost)hostStep(dt,now);
   meMesh.position.set(me.x,me.y||0,me.z);meMesh.rotation.y=me.r;
   headL.position.set(me.x+Math.sin(me.r)*9,5+(me.y||0),me.z+Math.cos(me.r)*9);
   for(const c of coins){const d=Math.hypot(c.position.x-me.x,c.position.z-me.z);c.visible=d<140;if(!c.visible)continue;
-    c.rotation.y+=dt*3;if(d<2.8){addCoins(10);const p=anyRoad();c.position.set(p.x,1.3,p.z)}}
+    c.rotation.y+=dt*3;if(fx.magnet>now&&d<16&&d>2){c.position.x+=(me.x-c.position.x)*Math.min(1,dt*5);c.position.z+=(me.z-c.position.z)*Math.min(1,dt*5)}
+    if(d<2.8){addCoins(10);sfx('coin');const p=anyRoad();c.position.set(p.x,1.3,p.z)}}
   let tgt=null,objTxt='',objCls='';
   if(G){
-    if(G.ev.n!==lastEvN){const e=G.ev;lastEvN=e.n;const mine=e.a===myId,who=mine?'Sen':nameOf(e.a);
-      if(mine&&e.k==='drop')addCoins(40);if(mine&&e.k==='win')addCoins(150);
-      const t={pick:who+' paketi aldı',steal:who+' paketi kaptı!',drop:who+' teslim etti!'+(mine?' +40 coin':''),boom:'Süre doldu, paket yeniden çıktı',win:mine?'Kazandın! +150 coin':who+' kazandı!',new:'Yeni tur başladı'}[e.k];if(t&&e.n>0)toast(t)}
+    if(lastEvN<0)lastEvN=G.en||0;
+    for(const e of (G.evs||[])){if(e.n<=lastEvN)continue;lastEvN=e.n;const mine=e.a===myId,who=mine?'Sen':nameOf(e.a),vic=e.b===myId?'seni':nameOf(e.b);
+      let bonus=0;if(mine&&e.k==='drop'){bonus=fx.double?80:40;fx.double=false;addCoins(bonus)}if(mine&&e.k==='win')addCoins(150);
+      if(e.k==='spin'&&mine){fx.spin=now+1200;me.v*=.25;sfx('hit')}
+      if(e.k==='knock'){const c=carPos(e.a);pkFly={x:c?c.x:G.pk.x,z:c?c.z:G.pk.z,y:c?(c.y||0)+2.5:2,t0:now};sfx('hit')}
+      if(['pick','steal'].includes(e.k)&&(mine||e.b===myId))sfx(mine?'pick':'lose');if(e.k==='drop')sfx(mine?'drop':'lose');
+      const t={pick:mine?'Paketi aldın':who+' paketi aldı',steal:mine?'Paketi kaptın!':who+' paketi kaptı!',knock:(e.a===myId?'Paketi düşürdün!':nameOf(e.a)+' paketi düşürdü!'),drop:mine?'Teslim ettin! +'+bonus+' coin':who+' teslim etti!',boom:'Süre doldu, paket yeniden çıktı',win:mine?'Kazandın! +150 coin':who+' kazandı!',new:'Yeni tur başladı',
+        spin:(mine?'Savruldun!':nameOf(e.a)+' savruldu!'),emp:mine?'EMP patlattın!':who+' EMP patlattı!',rocket:mine?vic+' roketle hedefe aldın!':who+' '+vic+' roketle hedefe aldı!',oil:mine?'Yola yağ döktün':who+' yola yağ döktü'}[e.k];
+      if(t&&e.n>0&&(e.k!=='oil'||mine))toast(t)}
+    const gv=G.gv&&G.gv[myId];if(gv&&gv[1]!==gotN){if(gotN!==-1&&!held){setHeld(gv[0]);sfx('box');toast(PW[gv[0]].n+': '+PW[gv[0]].d)}gotN=gv[1]}
+    else if(!gv&&gotN===-1)gotN=0;
+    // pooled world objects
+    const bxs=(G.bx||[]).filter(b=>b[2]<=0),bp=pool('bx',bxs.length,boxGeo,boxMat);bxs.forEach((b,i)=>{bp[i].position.set(b[0],1.6+Math.sin(now*.003+i)*.3,b[1]);bp[i].rotation.y=now*.002+i});
+    const hz=G.hz||[],hp=pool('hz',hz.length,oilGeo,oilMat);hz.forEach((h,i)=>hp[i].position.set(h[0],.06,h[1]));
+    const rk=G.rk||[],rp=pool('rk',rk.length,rkGeo,rkMat);rk.forEach((r,i)=>{rp[i].position.set(r[0],1.4,r[1]);const t=carPos(r[2]);if(t)rp[i].rotation.y=Math.atan2(t.x-r[0],t.z-r[1])});
+    meMesh.userData.ring.visible=holder;meMesh.userData.sh.visible=fx.shield>now;meMesh.userData.fl.visible=nit;if(nit)meMesh.userData.fl.scale.set(1,.8+Math.random()*.6,1);
+    for(const [id,o] of others){const u=o.mesh.userData;u.ring.visible=G.pk.h===id;u.sh.visible=!!o.sh;u.fl.visible=!!o.nt}
+    {const fb=[];if(nit)fb.push('Nitro');if(fx.shield>now)fb.push('Kalkan '+Math.ceil((fx.shield-now)/1000));if(fx.magnet>now)fb.push('Mıknatıs '+Math.ceil((fx.magnet-now)/1000));if(fx.double)fb.push('Çift Paket');if(slowed)fb.push('EMP: yavaş');
+     const t=fb.join(' · ');if($('fxbar').dataset.t!==t){$('fxbar').dataset.t=t;$('fxbar').textContent='';for(const x of fb){const sp=document.createElement('span');sp.textContent=x;$('fxbar').appendChild(sp)}}}
     meMesh.userData.pk.visible=holder;for(const [id,o] of others)o.mesh.userData.pk.visible=G.pk.h===id;
-    pkMesh.visible=!G.pk.h&&!G.w;pkMesh.position.set(G.pk.x,0,G.pk.z);pkMesh.userData.b.rotation.y+=dt*2;
+    pkMesh.visible=!G.pk.h&&!G.w;{let py=0;if(pkFly){const u=(now-pkFly.t0)/600;if(u>=1||G.pk.h)pkFly=null;else{pkMesh.position.set(pkFly.x+(G.pk.x-pkFly.x)*u,0,pkFly.z+(G.pk.z-pkFly.z)*u);py=pkFly.y*(1-u)+Math.sin(u*Math.PI)*5}}if(!pkFly)pkMesh.position.set(G.pk.x,0,G.pk.z);pkMesh.position.y=py}pkMesh.userData.b.rotation.y+=dt*2;
     dropMesh.visible=!G.w;dropMesh.position.set(G.d.x,0,G.d.z);
     if(G.w){objTxt='Tur bitti';if($('win').style.display!=='grid'){$('win').style.display='grid';const w=$('winT');w.textContent='';const s=document.createElement('span');s.textContent=(G.w===myId?'Kazandın!':nameOf(G.w)+' kazandı!');w.appendChild(s);const sm=document.createElement('small');sm.textContent='Yeni tur birazdan başlıyor';w.appendChild(sm)}}
     else{$('win').style.display='none';
@@ -653,7 +775,7 @@ function frame(now){
   arrow.visible=!!tgt;
   if(tgt){arrow.position.set(me.x,4.8+(me.y||0),me.z);arrow.rotation.y=Math.atan2(tgt.x-me.x,tgt.z-me.z);arrow.material.color.set(holder?0x19d3b5:0xffcc33)}
   const back=9+Math.max(0,me.v)*.08,cx=me.x-Math.sin(me.r)*back,cz=me.z-Math.cos(me.r)*back,k=1-Math.exp(-6*dt);
-  cam.position.x+=(cx-cam.position.x)*k;cam.position.z+=(cz-cam.position.z)*k;cam.position.y+=(5.5+(me.y||0)-cam.position.y)*k;
+  cam.position.x+=(cx-cam.position.x)*k;cam.position.z+=(cz-cam.position.z)*k;cam.position.y+=(5.5+(me.y||0)-cam.position.y)*k;{const tf=(innerWidth<innerHeight?78:62)+(fx.nitro>now?14:0);if(Math.abs(cam.fov-tf)>.2){cam.fov+=(tf-cam.fov)*Math.min(1,dt*6);cam.updateProjectionMatrix()}}
   cam.lookAt(me.x+Math.sin(me.r)*5,1.6+(me.y||0),me.z+Math.cos(me.r)*5);
   $('spd').firstChild.nodeValue=Math.round(Math.hypot(me.vx||0,me.vz||0)*3.6)+' ';
   if(now-boardT>200){boardT=now;drawBoard();drawMini();if(mode==='multi'&&!inClaude){const n=[...others.values()].filter(o=>!o.bot).length;$('roomP').textContent='Oda: '+code.toUpperCase()+' · '+(n+1)+' kişi · H:'+NET.hivemq+' E:'+NET.emqx}}
@@ -711,20 +833,20 @@ function startGame(m){
   $('roomP').textContent=m==='solo'?'Tek kişilik':'Oda: '+code.toUpperCase()+(inClaude?'':' · linki kopyala');
   G=null;if(m==='solo'){isHost=true;myId='me';G=freshG()}else{isHost=false;joinedAt=performance.now()}
   buildWorld(selMap,selWx);spawnCoins();
-  lastEvN=G?G.ev.n:0}
+  lastEvN=G?G.en||0:-1;gotN=-1;held=null;setHeld(null);fx.nitro=fx.shield=fx.magnet=fx.spin=0;fx.double=false;lastMyAct=null;lastAct.clear();$('powB').style.display='flex'}
 $('soloB').onclick=()=>startGame('solo');
 $('joinB').onclick=async()=>{
   const c=codeIn.value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
   if(c.length<3){$('status').textContent='Oda kodu en az 3 harf ya da rakam olmalı.';return}
   $('joinB').disabled=true;$('status').textContent='Odaya giriliyor…';
-  try{nr=await roomNS.join('kk-'+c);code=c;try{location.hash='oda-'+c}catch(_){}startGame('multi');$('joinB').disabled=false;$('status').textContent=''}
+  try{nr=await roomNS.join('kk6-'+c);code=c;try{location.hash='oda-'+c}catch(_){}startGame('multi');$('joinB').disabled=false;$('status').textContent=''}
   catch(e){$('status').textContent='Odaya girilemedi. Botlarla oynayabilirsin.';$('joinB').disabled=false}};
 $('menuB').onclick=()=>{
   if(nr){nr.leave().catch(()=>{});nr=null}
   for(const o of others.values())dropMeshObj(o.mesh);others.clear();botsL=[];G=null;isHost=false;mode=null;
   if(meMesh){dropMeshObj(meMesh);meMesh=null}
   hideCoins();arrow.visible=pkMesh.visible=dropMesh.visible=false;$('win').style.display='none';
-  $('hud').style.display='none';$('touch').style.display='none';$('lobby').style.display='flex';
+  $('hud').style.display='none';$('touch').style.display='none';$('powB').style.display='none';for(const k in pools)for(const m of pools[k])m.visible=false;$('lobby').style.display='flex';
   buildWorld(selMap,selWx);hideCoins();tab(false);$('joinB').disabled=!roomNS};
 buildWorld(selMap,selWx);hideCoins();setPreview();
 requestAnimationFrame(frame);
@@ -734,7 +856,7 @@ const NET={hivemq:'…',emqx:'…'};
 function mqttJoin(name){
   // connect to two public brokers at once and publish on both, so players meet on whichever works for everyone
   const BROKERS=[['hivemq','wss://broker.hivemq.com:8884/mqtt'],['emqx','wss://broker.emqx.io:8084/mqtt']];
-  const base='kapkackurye/v3/'+name+'/',id=Math.random().toString(36).slice(2,12).padEnd(10,'0');
+  const base='kapkackurye/v6/'+name+'/',id=Math.random().toString(36).slice(2,12).padEnd(10,'0');
   let mine={},timer=0;const peers=new Map(),clients=[];
   const api={
     peers:()=>{const now=performance.now(),a=[{peer:id,sameTab:true,isMe:true,kind:'viewer',presence:mine,updatedAt:now}];
