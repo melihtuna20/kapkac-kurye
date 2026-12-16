@@ -51,6 +51,12 @@ claude-share{display:inline-block;margin-top:8px}
 .car button.buy{background:var(--gold);color:var(--dark)}
 .car button.buy:disabled{background:var(--line);color:var(--soft);cursor:default}
 .cheat{display:flex;gap:8px}.cheat button{background:var(--line);padding:0 16px;font-weight:700}
+.paint{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.paint button{width:34px;height:34px;min-height:34px;border-radius:50%;border:3px solid transparent;padding:0}
+.paint button.on{border-color:var(--ink)}
+.paint label{margin:0;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft);cursor:pointer}
+.paint input[type=color]{width:40px;height:34px;padding:0;border:0;border-radius:8px;background:none}
+.paint .def{width:auto;border-radius:12px;padding:0 10px;background:var(--line);color:var(--ink);font-size:13px}
 .car .tag{font-size:13px;color:var(--org);font-weight:700}
 #hud{position:fixed;inset:0;pointer-events:none;display:none}
 #top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:10px;padding-top:max(10px,env(safe-area-inset-top))}
@@ -86,12 +92,14 @@ claude-share{display:inline-block;margin-top:8px}
 #win small{display:block;font-size:16px;font-weight:500;margin-top:6px}
 @media (max-width:700px){#lobby{align-items:flex-end;justify-content:center;padding:10px}#card{max-height:66vh;padding:18px 16px}}
 @media (max-width:560px){#board{min-width:0;font-size:13px}#mini{width:96px;height:96px}#obj{font-size:13px;top:auto;bottom:118px;max-width:80vw}}
+body.touch #spd{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 104px);font-size:22px}
+@media (max-width:560px){body.touch #obj{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 140px)}}
 @media (prefers-reduced-motion:reduce){#toast,#walP{transition:none}}
 </style></head><body>
 <canvas id="cv"></canvas>
 
 <div id="lobby"><div id="card">
-  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 4</small>
+  <h1>Kapkaç Kurye</h1><small style="color:#cbb9a6;font-size:12px">sürüm 5</small>
   <div class="tabs"><button id="tabPlay" class="on">Oyna</button><button id="tabGar">Garaj</button><span class="coin" id="walL">0</span></div>
   <section id="pPlay">
     <p>Tek paket var: kap, yeşil ışığa yetiştir. Diğerleri çarpıp elinden alabilir. İlk 5 teslimat kazanır. Yoldaki coinlerle garajdan yeni araba al.</p>
@@ -111,6 +119,8 @@ claude-share{display:inline-block;margin-top:8px}
   </section>
   <section id="pGar" hidden>
     <p>Coinleri yoldan topla. Teslimat +40, tur kazanmak +150 coin.</p>
+    <span class="lb">Seçili arabanın rengi</span>
+    <div class="paint" id="paintRow"></div>
     <div id="garList"></div>
     <label for="cheatIn">Gizli kod</label>
     <div class="cheat"><input id="cheatIn" maxlength="20" autocomplete="off"><button id="cheatB">Gir</button></div>
@@ -170,6 +180,8 @@ const BOTST={v:26.5,a:19,g:1,t:1};
 const MAPS=[
  {n:'Şehir',seed:20261216,park:.14,hMin:8,hMax:50,gr:0x37343d,walk:0xb9b2a8,parkC:0x6c9a4b,tree:'pine',cols:['#d9c7b4','#c98f74','#a9b4c2','#e4b07a','#9c8aa5','#d7d0c4']},
  {n:'Sahil',seed:777,park:.26,hMin:5,hMax:15,gr:0x3c3b42,walk:0xe8d9b5,parkC:0xe6cf95,tree:'palm',cols:['#f6d5a8','#7fc8d8','#f2a7a0','#fff2df','#a3d39c','#f7c873']},
+ {n:'Liman',seed:9090,park:.12,hMin:3,hMax:7,gr:0x3a3d44,walk:0x8e9299,parkC:0x4f6f8a,tree:'crane',style:'box',cols:['#c0392b','#2e86de','#27ae60','#f39c12','#8e44ad','#d35400']},
+ {n:'Orman',seed:31337,park:.5,hMin:4,hMax:9,gr:0x3a3b34,walk:0x7a8a5a,parkC:0x4f7a3c,tree:'forest',cols:['#8b5a3c','#a0522d','#c49a6c','#6e4b32']},
  {n:'Çöl',seed:4242,park:.3,hMin:3.5,hMax:8,gr:0x6b5a48,walk:0xd9b98a,parkC:0xdcbf8e,tree:'cactus',cols:['#d8a873','#c98f5f','#e8c79a','#b97a50']}
 ];
 const WX=[
@@ -194,6 +206,7 @@ addEventListener('resize',resize);resize();
 // ---------- world ----------
 let seed=1;const srnd=()=>(seed=seed*16807%2147483647)/2147483647;
 let world=null,blocks=[],solid=[],curMap=-1,curWx=-1,wxNow=WX[0];
+function boxTex(base){const c=document.createElement('canvas');c.width=64;c.height=64;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,64,64);g.fillStyle='rgba(0,0,0,.22)';for(let x=0;x<64;x+=8)g.fillRect(x,0,3,64);const e=document.createElement('canvas');e.width=e.height=4;const ge=e.getContext('2d');ge.fillStyle='#000';ge.fillRect(0,0,4,4);const t=new THREE.CanvasTexture(c),te=new THREE.CanvasTexture(e);for(const q of [t,te])q.wrapS=q.wrapT=THREE.RepeatWrapping;return [t,te]}
 function winTex(base,night){
   const c=document.createElement('canvas');c.width=64;c.height=64;const g=c.getContext('2d');
   const e=document.createElement('canvas');e.width=64;e.height=64;const ge=e.getContext('2d');
@@ -229,15 +242,18 @@ function buildWorld(mi,wi){
     if(b.park){for(let t=0;t<7;t++){const x=cx+(srnd()-.5)*28,z=cz+(srnd()-.5)*28;
       if(M.tree==='pine'){const tr=new THREE.Mesh(gTr,trunkM);tr.position.set(x,1.2,z);world.add(tr);const lf=new THREE.Mesh(gLf,leafM);lf.position.set(x,4.2,z);world.add(lf)}
       else if(M.tree==='palm'){const tr=new THREE.Mesh(gPalm,trunkM);tr.position.set(x,3.2,z);world.add(tr);for(let f=0;f<4;f++){const fr=new THREE.Mesh(gFrond,leafM);fr.position.set(x,6.2,z);fr.rotation.y=f*Math.PI/4;fr.rotation.z=.25;world.add(fr)}}
+      else if(M.tree==='crane'){if(t>1)continue;const cm=new THREE.MeshLambertMaterial({color:0xf2b705});const tw=new THREE.Mesh(new THREE.BoxGeometry(1.2,22,1.2),cm);tw.position.set(x,11,z);world.add(tw);const jb=new THREE.Mesh(new THREE.BoxGeometry(16,1,1),cm);jb.position.set(x+5,21.5,z);world.add(jb)}
+      else if(M.tree==='forest'){const tr=new THREE.Mesh(gTr,trunkM);tr.position.set(x,1.2,z);tr.scale.set(1.2,1.4,1.2);world.add(tr);const lf=new THREE.Mesh(gLf,leafM);lf.position.set(x,5.4,z);lf.scale.set(1.3,1.6,1.3);world.add(lf);const lf2=new THREE.Mesh(gLf,leafM);lf2.position.set(x+(srnd()-.5)*8,4.2,z+(srnd()-.5)*8);world.add(lf2)}
       else{const c=new THREE.Mesh(gCac,leafM);c.position.set(x,2.2,z);world.add(c);const a=new THREE.Mesh(gArm,leafM);a.position.set(x+.6,2.8,z);a.rotation.z=.9;world.add(a)}}
       continue}
     for(const [ox,oz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){
       const w=12+srnd()*4,d=12+srnd()*4,h=M.hMin+Math.pow(srnd(),1.6)*(M.hMax-M.hMin);
-      const [tex,em]=winTex(M.cols[(srnd()*M.cols.length)|0],W.night);
+      const [tex,em]=(M.style==='box'?boxTex:winTex)(M.cols[(srnd()*M.cols.length)|0],W.night);
       const rx=Math.max(1,Math.round(w/5)),ry=Math.max(1,Math.round(h/5));tex.repeat.set(rx,ry);em.repeat.set(rx,ry);
       const wm=new THREE.MeshLambertMaterial({map:tex,emissiveMap:em,emissive:W.night?0xffffff:0x000000});
       const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),[wm,wm,roofM,roofM,wm,wm]);
       m.position.set(cx+ox*8.5,h/2+0.4,cz+oz*8.5);world.add(m)}
+    if(M.tree==='forest'){const lf=new THREE.Mesh(gLf,leafM);lf.position.set(cx,4.5,cz);lf.scale.set(1.2,1.5,1.2);world.add(lf)}
   }
   setParticles(W.p);spawnCoins()}
 
@@ -262,8 +278,8 @@ function label(text,col){const c=document.createElement('canvas');c.width=256;c.
   g.fillStyle='rgba(28,22,34,.8)';g.beginPath();g.roundRect?g.roundRect(8,8,240,48,16):g.rect(8,8,240,48);g.fill();
   g.fillStyle=col;g.font='700 30px Rubik,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,34);
   const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));sp.scale.set(6,1.5,1);sp.renderOrder=5;return sp}
-function makeCar(ci,name,lcol){
-  const d=CARS[ci]||CARS[0],g=new THREE.Group(),bm=new THREE.MeshLambertMaterial({color:d.c});
+function makeCar(ci,name,lcol,paint){
+  const d=CARS[ci]||CARS[0],g=new THREE.Group(),bm=new THREE.MeshLambertMaterial({color:paint||d.c});
   const y0=.42,top=y0+d.h;
   const body=new THREE.Mesh(new THREE.BoxGeometry(d.wid,d.h,d.len),bm);body.position.y=y0+d.h/2;g.add(body);
   const nose=new THREE.Mesh(new THREE.BoxGeometry(d.wid*.96,d.h*.35,d.len*.28),bm);nose.position.set(0,top+d.h*.1,d.len*.3);nose.rotation.x=.12;g.add(nose);
@@ -429,9 +445,9 @@ function syncRoom(now){
   for(const p of players){
     const pr=p.presence;let o=others.get(p.peer);
     const nm=String(typeof pr.n==='string'?pr.n:'Biri').replace(/[\u0000-\u001f]/g,'').slice(0,14)||'Biri';
-    const ci=clamp(num(pr.c)|0,0,COLS.length-1),ck=clamp(num(pr.k)|0,0,CARS.length-1);
-    if(!o||o.name!==nm||o.ci!==ci||o.ck!==ck){if(o)dropMeshObj(o.mesh);
-      o={...(o||{x:num(pr.x),z:num(pr.z),r:num(pr.r)}),name:nm,ci,ck,col:COLS[ci],bot:false,mesh:makeCar(ck,nm,COLS[ci])};others.set(p.peer,o)}
+    const ci=clamp(num(pr.c)|0,0,COLS.length-1),ck=clamp(num(pr.k)|0,0,CARS.length-1),pc=typeof pr.pc==='string'&&/^#[0-9a-f]{6}$/i.test(pr.pc)?pr.pc:null;
+    if(!o||o.name!==nm||o.ci!==ci||o.ck!==ck||o.pc!==pc){if(o)dropMeshObj(o.mesh);
+      o={...(o||{x:num(pr.x),z:num(pr.z),r:num(pr.r)}),name:nm,ci,ck,pc,col:COLS[ci],bot:false,mesh:makeCar(ck,nm,COLS[ci],pc)};others.set(p.peer,o)}
     o.tx=clamp(num(pr.x),-H,H);o.tz=clamp(num(pr.z),-H,H);o.tr=num(pr.r);o.tv=clamp(num(pr.v),-20,45);o.ts=p.updatedAt;seen.add(p.peer)}
   for(const [id,o] of others)if(!o.bot&&!seen.has(id)){dropMeshObj(o.mesh);others.delete(id)}
   const host=self?[myId,...players.map(p=>p.peer)].sort()[0]:null;
@@ -444,7 +460,7 @@ function syncRoom(now){
   if(isHost&&!wasHost&&G)botsL=G.b.map((a,i)=>({...newBot(i),x:a[0],z:a[1],r:a[2],v:a[3]}));
   if(!isHost)botsL=[];
   if(now-(syncRoom.t||0)>66){syncRoom.t=now;
-    const p={n:myName,c:myCol,k:selCar,x:r2(me.x),z:r2(me.z),r:r2(me.r),v:r2(me.v)};
+    const p={n:myName,c:myCol,k:selCar,pc:paintOf(selCar),x:r2(me.x),z:r2(me.z),r:r2(me.r),v:r2(me.v)};
     if(isHost&&G){p.g=G;sentG=true}else if(sentG){p.g=null;sentG=false}
     nr.presence(p).catch(()=>{})}}
 
@@ -479,8 +495,8 @@ function hold(id,set){const el=$(id);
   el.addEventListener('pointerdown',on);for(const t of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,off);
   el.addEventListener('contextmenu',e=>e.preventDefault())}
 hold('tL',v=>tL=v);hold('tR',v=>tR=v);hold('tGas',v=>tGas=v);hold('tBrk',v=>tBrk=v);hold('tHb',v=>tHb=v);
-let touchUI=matchMedia('(pointer:coarse)').matches;
-addEventListener('touchstart',()=>{if(!touchUI){touchUI=true;if(mode)$('touch').style.display='flex'}},{passive:true});
+let touchUI=matchMedia('(pointer:coarse)').matches;if(touchUI)document.body.classList.add('touch');
+addEventListener('touchstart',()=>{if(!touchUI){touchUI=true;document.body.classList.add('touch');if(mode)$('touch').style.display='flex'}},{passive:true});
 function rescue(){const ax=roadC(nodeK(me.x)),az=roadC(nodeK(me.z));
   if(Math.abs(me.x-ax)<Math.abs(me.z-az)){me.x=ax;me.r=Math.abs(wrap(me.r))<Math.PI/2?0:Math.PI}else{me.z=az;me.r=wrap(me.r)>0?Math.PI/2:-Math.PI/2}
   me.v=0;me.vx=0;me.vz=0;collide(me,0)}
@@ -522,9 +538,11 @@ function frame(now){
     orbit+=dt*.25;const px=roadC(3),pz=roadC(3);
     if(preview){preview.position.set(px,0,pz);preview.rotation.y=.6}
     const wide=innerWidth>700;
-    cam.position.set(px+Math.sin(orbit)*10.5,3.6,pz+Math.cos(orbit)*10.5);
-    cam.lookAt(px+(wide?-2.5*Math.cos(orbit):0),wide?1:-.4,pz+(wide?2.5*Math.sin(orbit):0));
+    const rr=wide?10.5:9;cam.position.set(px+Math.sin(orbit)*rr,3.6,pz+Math.cos(orbit)*rr);
+    cam.lookAt(px+(wide?-2.5*Math.cos(orbit):0),wide?1:.8,pz+(wide?2.5*Math.sin(orbit):0));
+    if(wide){if(cam.view&&cam.view.enabled)cam.clearViewOffset()}else cam.setViewOffset(innerWidth,innerHeight,0,innerHeight*.3,innerWidth,innerHeight);
     headL.position.set(px,6,pz);renderer.render(scene,cam);return}
+  if(cam.view&&cam.view.enabled)cam.clearViewOffset();
   const st=CARS[selCar];
   const thr=((keys.KeyW||keys.ArrowUp||tGas)?1:0)-((keys.KeyS||keys.ArrowDown||tBrk)?1:0);
   const str=((keys.KeyD||keys.ArrowRight||tR)?1:0)-((keys.KeyA||keys.ArrowLeft||tL)?1:0);
@@ -570,15 +588,17 @@ nameIn.value=store.get('kk2.name','')||'';
 const AL='ABCDEFGHJKMNPRSTUVYZ23456789';
 const hc=(location.hash.match(/^#oda-([a-z0-9]{3,6})$/i)||[])[1];
 codeIn.value=hc?hc.toUpperCase():Array.from({length:4},()=>AL[(Math.random()*AL.length)|0]).join('');
-function setPreview(ci){if(preview)dropMeshObj(preview);preview=makeCar(ci==null?selCar:ci,null)}
+let paints=store.get('kk2.paint',{});if(!paints||typeof paints!=='object')paints={};
+function paintOf(ci){const v=paints[ci];return typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:null}
+function setPreview(ci){if(preview)dropMeshObj(preview);const c=ci==null?selCar:ci;preview=makeCar(c,null,null,paintOf(c))}
 function seg(id,list,get,set){const el=$(id);el.textContent='';
   list.forEach((x,i)=>{const b=document.createElement('button');b.textContent=x.n;if(i===get())b.className='on';b.onclick=()=>{set(i);seg(id,list,get,set)};el.appendChild(b)})}
 seg('mapSeg',MAPS,()=>selMap,i=>{selMap=i;store.set('kk2.map',i);buildWorld(selMap,selWx);hideCoins()});
 seg('wxSeg',WX,()=>selWx,i=>{selWx=i;store.set('kk2.wx',i);buildWorld(selMap,selWx);hideCoins()});
 function hideCoins(){for(const c of coins)c.visible=false}
-function garage(){const el=$('garList');el.textContent='';$('walL').textContent=wallet;
+function garage(skipPaint){if(!skipPaint)paintUI();const el=$('garList');el.textContent='';$('walL').textContent=wallet;
   CARS.forEach((c,i)=>{const row=document.createElement('div');row.className='car'+(i===selCar?' sel':'');
-    const sw=document.createElement('span');sw.className='sw';sw.style.background=c.c;row.appendChild(sw);
+    const sw=document.createElement('span');sw.className='sw';sw.style.background=paintOf(i)||c.c;row.appendChild(sw);
     const info=document.createElement('div');const b=document.createElement('b');b.textContent=c.n;info.appendChild(b);
     const bars=document.createElement('div');bars.className='bars';
     for(const [lb,v] of [['Hız',(c.v-20)/20],['İvme',(c.a-12)/23],['Tutuş',(c.g-.8)/.55]]){const l=document.createElement('em');l.textContent=lb;bars.appendChild(l);const s=document.createElement('span');const f=document.createElement('i');f.style.width=Math.round(v*100)+'%';s.appendChild(f);bars.appendChild(s)}
@@ -590,6 +610,12 @@ function garage(){const el=$('garList');el.textContent='';$('walL').textContent=
       bt.onclick=e=>{e.stopPropagation();if(wallet<c.p)return;wallet-=c.p;store.set('kk2.coins',wallet);$('walP').textContent=wallet;owned.push(i);store.set('kk2.own',owned);pick(i)};row.appendChild(bt)}
     row.onclick=()=>{if(has)pick(i);else setPreview(i)};
     el.appendChild(row)})}
+const PAL=['#e63946','#ff7a1a','#ffcc00','#06d6a0','#2a9d8f','#3a86ff','#00b4d8','#8338ec','#ff006e','#f1f1f1','#9aa7b4','#2a2a2e'];
+function paintUI(){const el=$('paintRow');el.textContent='';const cur=paintOf(selCar)||CARS[selCar].c;
+  const setP=v=>{if(v)paints[selCar]=v;else delete paints[selCar];store.set('kk2.paint',paints);setPreview();paintUI();garage(true)};
+  for(const c of PAL){const b=document.createElement('button');b.style.background=c;b.title=c;b.setAttribute('aria-label','Renk '+c);if(c.toLowerCase()===cur.toLowerCase())b.className='on';b.onclick=()=>setP(c);el.appendChild(b)}
+  const l=document.createElement('label');const ip=document.createElement('input');ip.type='color';ip.value=cur;ip.oninput=()=>{paints[selCar]=ip.value;store.set('kk2.paint',paints);setPreview()};ip.onchange=()=>{setP(ip.value)};l.appendChild(ip);l.appendChild(document.createTextNode('Kendi rengin'));el.appendChild(l);
+  const d=document.createElement('button');d.className='def';d.textContent='Fabrika rengi';d.onclick=()=>setP(null);el.appendChild(d)}
 function pick(i){selCar=i;store.set('kk2.car',i);setPreview();garage()}
 function tab(g){$('pPlay').hidden=g;$('pGar').hidden=!g;$('tabPlay').className=g?'':'on';$('tabGar').className=g?'on':'';if(g)garage();else setPreview()}
 $('cheatB').onclick=()=>{const v=$('cheatIn').value.trim().toUpperCase();
@@ -602,7 +628,7 @@ function startGame(m){
   myCol=(Math.random()*COLS.length)|0;
   mode=m;const p=randRoad();Object.assign(me,{x:p.x,z:p.z,r:p.r,v:0,vx:0,vz:0});
   if(preview){dropMeshObj(preview);preview=null}
-  if(meMesh)dropMeshObj(meMesh);meMesh=makeCar(selCar,null);
+  if(meMesh)dropMeshObj(meMesh);meMesh=makeCar(selCar,null,null,paintOf(selCar));
   cam.position.set(me.x-Math.sin(me.r)*12,8,me.z-Math.cos(me.r)*12);
   $('lobby').style.display='none';$('hud').style.display='block';$('touch').style.display=touchUI?'flex':'none';
   $('roomP').textContent=m==='solo'?'Tek kişilik':'Oda: '+code.toUpperCase()+(inClaude?'':' · linki kopyala');
